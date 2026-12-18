@@ -1,10 +1,11 @@
 #pragma once
 
 #include "LevelMap.hpp"
+#include "Ui.hpp"
 
 namespace sylen {
     // The window behind the mod's button: every tool, and a map of the level
-    class ToolsPopup : public geode::Popup {
+    class ToolsPopup : public ui::Window {
     protected:
         EditorUI* m_editor = nullptr;
         Load m_load;
@@ -27,11 +28,6 @@ namespace sylen {
         void rename(size_t index);
         void remove(size_t index);
         void changed();
-        void later(geode::Function<void(ToolsPopup*)> action);
-
-        CCMenuItemSpriteExtra* button(
-            cocos2d::CCNode* parent, cocos2d::CCNode* face, cocos2d::CCPoint center, geode::Function<void()> callback
-        );
 
     public:
         static ToolsPopup* create(EditorUI* editor);

@@ -12,6 +12,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Test the level checker
+        shell: bash
+        run: clang++ -std=c++23 -O1 tests/rules.cpp -o rules.exe && ./rules.exe && rm rules.exe
+
       - name: Build the mod
         id: build
         uses: geode-sdk/build-geode-mod@main

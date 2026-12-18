@@ -62,6 +62,65 @@ namespace sylen::ui {
         return menu;
     }
 
+    // Shared by the mod's bigger windows
+    class Window : public Popup {
+    protected:
+        // Everything in a window is measured from its bottom left
+        CCNode* area() {
+            auto node = CCNode::create();
+            node->setContentSize(m_size);
+            m_mainLayer->addChild(node, 2);
+            return node;
+        }
+
+        CCMenuItemSpriteExtra* button(CCNode* parent, CCNode* face, CCPoint center, geode::Function<void()> callback) {
+            auto item = CCMenuItemExt::createSpriteExtra(face, [cb = std::move(callback)](auto) mutable { cb(); });
+            item->setPosition(center);
+            menuIn(parent, m_size)->addChild(item);
+            return item;
+        }
+
+        // A button with a stretched background. The caller adds the rest to the node it gets.
+        static CCNode* plate(char const* sprite, float w, float h, float scale = .6f) {
+            auto face = CCNode::create();
+            face->setContentSize({w, h});
+            face->setAnchorPoint({.5f, .5f});
+            box(face, sprite, {0.f, 0.f, w, h}, WHITE, 255, scale);
+            return face;
+        }
+
+        // Buttons that replace themselves have to finish their click first
+        template <class T, class F>
+        static void later(T* self, F action) {
+            Loader::get()->queueInMainThread([self = Ref(self), action = std::move(action)]() mutable {
+                if (self->getParent()) action(self.data());
+            });
+        }
+
+        // Closing can delete the window and the button that's being clicked, so this keeps both
+        // alive until the end of the frame
+        template <class F>
+        void closeThen(F action) {
+            this->retain();
+            this->autorelease();
+            this->onClose(nullptr);
+            action();
+        }
+
+        void pageArrows(CCNode* parent, float y, int pages, geode::Function<void(int)> turn) {
+            if (pages < 2) return;
+            auto shared = std::make_shared<geode::Function<void(int)>>(std::move(turn));
+            auto next = icon("GJ_arrow_03_001.png", 18.f);
+            next->setFlipX(true);
+            button(parent, next, {m_size.width - 6.f, y}, [shared] { (*shared)(1); });
+            button(parent, icon("GJ_arrow_03_001.png", 18.f), {6.f, y}, [shared] { (*shared)(-1); });
+        }
+    };
+
+    inline int percentOf(float x, float length) {
+        return length > 0.f ? static_cast<int>(std::round(std::clamp(x / length, 0.f, 1.f) * 100.f)) : 0;
+    }
+
     // A tiny window that asks for a name
     class NamePopup : public Popup {
     protected:

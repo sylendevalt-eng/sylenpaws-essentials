@@ -5,9 +5,9 @@
 	},
 	"id": "sylenpaws.essentials",
 	"name": "SylenPaws Essentials",
-	"version": "v0.3.0",
+	"version": "v0.4.0",
 	"developer": "SylenPaws",
-	"description": "Level editor tools: trigger effects, a trigger preview, bookmarks and a lag map.",
+	"description": "Level editor tools: trigger effects, a trigger preview, bookmarks, notes, a level checker and a lag map.",
 	"tags": [
 		"editor",
 		"utility",
@@ -82,6 +82,19 @@
 			"description": "Goes to the next bookmark on the left.",
 			"default": [
 				"Alt+OEMComma"
+			],
+			"category": "editor"
+		},
+		"notes-title": {
+			"type": "title",
+			"name": "Notes"
+		},
+		"note-add": {
+			"type": "keybind",
+			"name": "Add note",
+			"description": "Writes a note where your mouse is.",
+			"default": [
+				"Alt+N"
 			],
 			"category": "editor"
 		},

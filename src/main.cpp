@@ -1,3 +1,4 @@
+#include "Notes.hpp"
 #include "ToolsPopup.hpp"
 #include "TriggerPreview.hpp"
 #include "Ui.hpp"
@@ -71,6 +72,10 @@ class $modify(EssentialsEditorUI, EditorUI) {
                 else m_positionSlider->addChild(overlay);
             }
         }
+        // Under all of the editor's own buttons
+        if (auto layer = sylen::NoteLayer::create(this)) this->addChild(layer, -100);
+
+        this->addShortcut("note-add", [this] { sylen::notes::quickAdd(this); });
         this->addShortcut("bookmark-add", [this] { sylen::bookmarks::quickAdd(this); });
         this->addShortcut("bookmark-next", [this] { sylen::bookmarks::jump(this, true); });
         this->addShortcut("bookmark-previous", [this] { sylen::bookmarks::jump(this, false); });

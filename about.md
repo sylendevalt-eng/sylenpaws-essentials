@@ -14,6 +14,14 @@ Press **+ Save selected** to turn the triggers you've selected into your own pre
 
 Save the spot you're looking at and jump back to it later. Press **Alt+B** to add one, and **Alt+.** or **Alt+,** to move between them. You can change the keys in the settings. Bookmarks are kept on your computer, not in the level.
 
+## Notes
+
+Press **Alt+N** to pin a note where your mouse is. Click its yellow pin to change it, tick it off or delete it. The tools window has all of them in one list. Notes are kept on your computer, not in the level.
+
+## Level checker
+
+Looks for likely mistakes: triggers that point at an empty group, triggers that can never run, triggers that clash, spawn loops without a delay and exact copies in the same place. Click one to go there and select it. It never changes anything by itself, and some of what it finds can be on purpose.
+
 ## Lag map
 
 Colors the bar at the top of the editor: green is light, red is heavy. It counts the objects that would be on screen at that spot, where they are in the editor. Triggers aren't counted, and neither are objects that move there later.

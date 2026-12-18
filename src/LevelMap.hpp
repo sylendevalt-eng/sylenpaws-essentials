@@ -3,6 +3,13 @@
 #include <Geode/Geode.hpp>
 
 namespace sylen {
+    // Same for as long as the level exists, also when it's renamed
+    std::string levelKey(GJGameLevel* level);
+
+    // Lists the mod keeps per level in its own save file
+    matjson::Value loadFor(GJGameLevel* level, char const* what);
+    void saveFor(GJGameLevel* level, char const* what, matjson::Value list);
+
     struct Bookmark {
         std::string name;
         float x = 0.f;

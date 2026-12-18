@@ -1,3 +1,7 @@
+# v0.4.0
+- Notes: pin sticky notes in the level with Alt+N and tick them off as a to-do list
+- Level checker: finds triggers with empty groups, triggers that never run, clashing triggers, endless spawn loops and stacked copies
+
 # v0.3.0
 - New tools window behind one button. Effect presets moved in there
 - Bookmarks: save spots in a level and jump back to them, from the window or with Alt+B, Alt+. and Alt+,

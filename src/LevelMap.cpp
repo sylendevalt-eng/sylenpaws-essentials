@@ -11,24 +11,34 @@ namespace sylen {
     namespace {
         BarOverlay* s_overlay = nullptr;
 
-        std::string keyFor(GJGameLevel* level) {
-            // Levels keep their ID when they're renamed
-            int id = EditorIDs::getID(level);
-            return id ? std::to_string(id) : "name:" + std::string(level->m_levelName);
-        }
-
         CCPoint screenCenter() {
             return CCDirector::get()->getWinSize() / 2.f;
         }
     }
 
+    std::string levelKey(GJGameLevel* level) {
+        int id = EditorIDs::getID(level);
+        return id ? std::to_string(id) : "name:" + std::string(level->m_levelName);
+    }
+
+    matjson::Value loadFor(GJGameLevel* level, char const* what) {
+        auto all = Mod::get()->getSavedValue<matjson::Value>(what, matjson::Value::object());
+        auto mine = all.get(levelKey(level));
+        return mine && mine.unwrap().isArray() ? mine.unwrap() : matjson::Value::array();
+    }
+
+    void saveFor(GJGameLevel* level, char const* what, matjson::Value list) {
+        auto all = Mod::get()->getSavedValue<matjson::Value>(what, matjson::Value::object());
+        all[levelKey(level)] = std::move(list);
+        Mod::get()->setSavedValue(what, all);
+        // Written right away, so a crash can't lose anything
+        if (auto res = Mod::get()->saveData(); !res) log::warn("Couldn't save {}: {}", what, res.unwrapErr());
+    }
+
     namespace bookmarks {
         std::vector<Bookmark> load(GJGameLevel* level) {
             std::vector<Bookmark> list;
-            auto all = Mod::get()->getSavedValue<matjson::Value>("bookmarks", matjson::Value::object());
-            auto mine = all[keyFor(level)];
-            if (!mine.isArray()) return list;
-            for (auto const& item : mine) {
+            for (auto const& item : loadFor(level, "bookmarks")) {
                 Bookmark mark;
                 mark.name = item["name"].asString().unwrapOr("Bookmark");
                 mark.x = static_cast<float>(item["x"].asDouble().unwrapOr(0.0));
@@ -51,11 +61,7 @@ namespace sylen {
                 item["zoom"] = mark.zoom;
                 json.push(item);
             }
-            auto all = Mod::get()->getSavedValue<matjson::Value>("bookmarks", matjson::Value::object());
-            all[keyFor(level)] = json;
-            Mod::get()->setSavedValue("bookmarks", all);
-            // Written right away, so a crash can't lose them
-            if (auto res = Mod::get()->saveData(); !res) log::warn("Couldn't save bookmarks: {}", res.unwrapErr());
+            saveFor(level, "bookmarks", std::move(json));
             if (s_overlay) s_overlay->refresh();
         }
 

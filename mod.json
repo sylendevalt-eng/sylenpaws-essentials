@@ -5,7 +5,7 @@
 	},
 	"id": "sylenpaws.essentials",
 	"name": "SylenPaws Essentials",
-	"version": "v0.2.6",
+	"version": "v0.2.7",
 	"developer": "SylenPaws",
 	"description": "Level editor tools. Ready-made trigger effects, timed to your song.",
 	"tags": [
@@ -61,6 +61,16 @@
 			"type": "bool",
 			"name": "Show preview buttons",
 			"description": "Adds two buttons next to the music button. They play your triggers along with the music, without moving your real objects. Turn this off if the preview causes problems. Reopen the editor to see the change.",
+			"default": true
+		},
+		"fixes-title": {
+			"type": "title",
+			"name": "Visual fixes"
+		},
+		"fix-colors": {
+			"type": "bool",
+			"name": "Fix orb and pad colors",
+			"description": "Recolored orbs and pads keep their new color in their sparkles and in the ring that appears when you use them. Also stops objects with similar HSV values from sharing one color. Only changes how things look. Restart the level to see every change.",
 			"default": true
 		}
 	}

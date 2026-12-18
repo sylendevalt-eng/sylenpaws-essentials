@@ -1,3 +1,9 @@
+# v0.2.7
+- Fixed a game bug where recolored orbs and pads flash their original color when you use them
+- Sparkles on recolored orbs and pads now match their color
+- Fixed a rare game bug where two different HSV settings gave objects the same color. Save the level again to apply it
+- All three can be turned off in the mod settings
+
 # v0.2.6
 - The song now waits while the preview gets ready, instead of running ahead
 - Time Warp triggers no longer change the speed of the editor during a preview

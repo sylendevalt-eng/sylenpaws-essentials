@@ -14,7 +14,7 @@ jobs:
 
       - name: Test the level checker
         shell: bash
-        run: clang++ -std=c++23 -O1 tests/rules.cpp -o rules.exe && ./rules.exe && rm rules.exe
+        run: clang++ -std=c++23 -O1 -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH tests/rules.cpp -o rules.exe && ./rules.exe && rm rules.exe
 
       - name: Build the mod
         id: build

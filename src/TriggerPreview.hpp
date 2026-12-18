@@ -3,6 +3,13 @@
 #include <Geode/Geode.hpp>
 
 namespace sylen {
+    // Draws the copy's background, ground and middleground behind the editor's grid
+    class PreviewBackdrop : public cocos2d::CCNode {
+    public:
+        static PreviewBackdrop* create();
+        void visit() override;
+    };
+
     // Plays the level's triggers on a hidden copy while the editor plays music.
     // The real objects are never moved, coloured or edited. While the preview is
     // on screen they are only skipped when drawing.
@@ -23,6 +30,8 @@ namespace sylen {
         int m_blockedFrames = 0;
         int m_revived = 0;
         bool m_layersAwake = false;
+        bool m_listening = false;
+        bool m_meterBefore = false;
 
         // The copy's own camera, kept apart from the one we draw with
         float m_zoom = 1.f;
@@ -45,6 +54,7 @@ namespace sylen {
         void showEverything();
         void logDrawn();
         void wakeLayers(bool awake);
+        void listenToMusic(bool on);
         void advance();
 
         std::vector<cocos2d::CCNode*> m_hidden;
@@ -72,6 +82,7 @@ namespace sylen {
         void applyCamera(); // called after the game has worked out the copy's camera
         void beforeEditorDraw();
         void afterEditorDraw();
+        void drawBackdrop();
 
         void visit() override;
         void onExit() override;

@@ -46,6 +46,7 @@ namespace sylen {
 
     std::string triggerName(int id) {
         static std::unordered_map<int, char const*> const names {
+            {31, "Start position"},
             {32, "Trail on"},
             {33, "Trail off"},
             {899, "Color"},
@@ -256,12 +257,17 @@ namespace sylen {
         m_secondWork += workMs;
         m_worstWork = std::max(m_worstWork, workMs);
         m_worstBehind = std::max(m_worstBehind, behind);
+        auto pulse = FMODAudioEngine::get()->m_pulse1;
+        m_quietest = std::min(m_quietest, pulse);
+        m_loudest = std::max(m_loudest, pulse);
+        m_pulsing = 0;
 
         // Something that jumps back and forth between frames is twitching. Smooth
         // movement keeps going the same way for many frames.
         int count = std::min(copy->m_activeObjectsCount, static_cast<int>(copy->m_activeObjects.size()));
         for (int i = 0; i < count; i++) {
             auto object = copy->m_activeObjects[i];
+            if (object && object->m_usesAudioScale && !object->m_hasNoAudioScale) m_pulsing++;
             if (!object || object->m_groupCount <= 0) continue;
             CCPoint position {static_cast<float>(object->m_positionX), static_cast<float>(object->m_positionY)};
             auto [it, isNew] = m_watched.try_emplace(object);
@@ -293,10 +299,14 @@ namespace sylen {
         auto& state = copy->m_gameState;
         this->line(fmt::format(
             "  {:8.3f}  -- {:.0f} fps, preview took {:.1f} ms a frame (worst {:.1f}), {} steps, worst gap to the song {:.0f} ms, "
-            "{} objects on screen, {} area-moved, camera zoom {:.2f}",
+            "{} objects on screen, {} area-moved, camera zoom {:.2f}, "
+            "{} pulsing objects, music pulse {:.2f} to {:.2f}",
             time, m_secondFrames / std::max(passed, .001), m_secondWork / std::max(m_secondFrames, 1), m_worstWork,
-            m_secondSteps, m_worstBehind * 1000.0, copy->m_activeObjectsCount, copy->m_areaObjectsIndex, state.m_cameraZoom
+            m_secondSteps, m_worstBehind * 1000.0, copy->m_activeObjectsCount, copy->m_areaObjectsIndex, state.m_cameraZoom,
+            m_pulsing, m_quietest, m_loudest
         ));
+        m_quietest = 10.f;
+        m_loudest = 0.f;
         if (m_file) m_file.flush();
         m_secondStart = now;
         m_secondFrames = m_secondSteps = 0;

@@ -103,6 +103,11 @@ class $modify(EssentialsEditorUI, EditorUI) {
         if (objects->getParent() == m_editorLayer) m_editorLayer->insertAfter(preview, objects);
         else m_editorLayer->addChild(preview);
 
+        // And the scenery where the editor has its own background, under the grid
+        if (auto background = m_editorLayer->m_background; background && background->getParent()) {
+            if (auto backdrop = sylen::PreviewBackdrop::create()) background->getParent()->insertAfter(backdrop, background);
+        }
+
         m_fields->m_previewButton = previewToggle(
             "edit_eMoveComBtn_001.png", "trigger-preview", sylen::TriggerPreview::enabled(),
             "Trigger preview on", "Trigger preview off"

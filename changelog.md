@@ -1,3 +1,8 @@
+# v0.2.5
+- Objects that pulse to the music now pulse in the preview
+- Background, ground and middleground now follow their triggers, with camera effects on or off
+- Objects that stick to the screen no longer disappear
+
 # v0.2.4
 - Fixed Area triggers making objects twitch or end up in the wrong place in the preview
 - Area and Follow triggers now use the level camera instead of where you are looking

@@ -130,6 +130,7 @@ namespace sylen {
 
     void TriggerPreview::dropCopy() {
         m_running = false;
+        this->listenToMusic(false);
         m_copyOf.clear();
         if (!m_copy) return;
         log::info("Trigger preview: removing the copy");
@@ -252,13 +253,17 @@ namespace sylen {
             log::warn("Trigger preview: couldn't start here");
             return;
         }
+        this->listenToMusic(true); // before the sandbox, which puts sound settings back
         Sandbox sandbox(m_copy);
         this->wakeLayers(true);
+        m_copy->m_skipAudioStep = true; // pulse with the real sound, for built-in songs too
+        m_copy->m_isSilent = false;
     }
 
     void TriggerPreview::stop() {
         if (!m_running) return;
         m_running = false;
+        this->listenToMusic(false);
         this->afterEditorDraw();
         log::info(
             "Trigger preview: stopped. Played {:.2f} s in {} frames and {} steps, hid {} layers, {} frames blocked, {} objects switched back on",
@@ -561,6 +566,13 @@ namespace sylen {
     // Only skips drawing. Nothing about the objects themselves changes, and it's
     // undone straight after every frame.
     void TriggerPreview::hideReal() {
+        for (CCNode* node : std::array<CCNode*, 4> {
+            m_editor->m_background, m_editor->m_middleground, m_editor->m_groundLayer, m_editor->m_groundLayer2
+        }) {
+            if (!node || !node->isVisible()) continue;
+            node->setVisible(false);
+            m_hidden.push_back(node);
+        }
         for (auto layer : {m_editor->m_objectLayer, m_editor->m_inShaderObjectLayer, m_editor->m_aboveShaderObjectLayer}) {
             if (!layer) continue;
             for (auto child : CCArrayExt<CCNode*>(layer->getChildren())) {
@@ -588,31 +600,97 @@ namespace sylen {
         m_hidden.clear();
     }
 
+    namespace {
+        // Hides things for one draw, and puts back exactly how they were
+        class HideForNow {
+            std::vector<CCNode*> m_nodes;
+        public:
+            void add(CCNode* node) {
+                if (!node || !node->isVisible()) return;
+                node->setVisible(false);
+                m_nodes.push_back(node);
+            }
+            ~HideForNow() {
+                for (auto node : m_nodes) node->setVisible(true);
+            }
+        };
+
+        bool isInside(CCNode* node, CCNode* parent) {
+            for (; node; node = node->getParent()) if (node == parent) return true;
+            return false;
+        }
+    }
+
     void TriggerPreview::visit() {
         if (!m_running || !m_copy) return;
         Sandbox sandbox(m_copy);
-        bool camera = cameraEnabled();
+        HideForNow hide;
+
+        std::array<CCNode*, 4> scenery {m_copy->m_background, m_copy->m_middleground, m_copy->m_groundLayer, m_copy->m_groundLayer2};
+        // With camera effects off, these are drawn behind the editor's grid instead
+        if (!cameraEnabled()) for (auto node : scenery) hide.add(node);
 
         // Keep the level, drop the attempt text, progress bar, pause button and so on
         for (auto child : CCArrayExt<CCNode*>(m_copy->getChildren())) {
             bool keep = child == m_copy->m_objectParent || child == m_copy->m_inShaderParent
-                || child == m_copy->m_aboveShaderParent || child == m_copy->m_shaderLayer;
-            if (!keep) child->setVisible(false);
+                || child == m_copy->m_aboveShaderParent || child == m_copy->m_shaderLayer
+                || isInside(m_copy->m_uiTriggerUI, child);
+            for (auto node : scenery) keep = keep || isInside(node, child);
+            if (!keep) hide.add(child);
         }
-        m_copy->m_uiLayer->setVisible(false);
-        if (m_copy->m_attemptLabel) m_copy->m_attemptLabel->setVisible(false);
+        hide.add(m_copy->m_attemptLabel);
 
-        // With camera effects off, the editor's own background and grid stay visible
-        if (m_copy->m_background) m_copy->m_background->setVisible(camera);
-        for (CCNode* node : {
-            static_cast<CCNode*>(m_copy->m_groundLayer), static_cast<CCNode*>(m_copy->m_groundLayer2),
-            static_cast<CCNode*>(m_copy->m_middleground)
-        }) {
-            if (node) node->setVisible(false);
+        // Objects that stick to the screen sit in between the game's own buttons
+        if (isInside(m_copy->m_uiTriggerUI, m_copy->m_uiLayer)) {
+            for (auto child : CCArrayExt<CCNode*>(m_copy->m_uiLayer->getChildren())) {
+                if (!isInside(m_copy->m_uiTriggerUI, child)) hide.add(child);
+            }
         }
 
         m_copy->togglePlayerVisibility(false);
         m_copy->visit();
+    }
+
+    void TriggerPreview::drawBackdrop() {
+        if (!m_running || !m_copy || cameraEnabled()) return;
+        Sandbox sandbox(m_copy);
+        // visit() skips the ones the level has hidden
+        for (CCNode* node : std::array<CCNode*, 4> {
+            m_copy->m_background, m_copy->m_middleground, m_copy->m_groundLayer, m_copy->m_groundLayer2
+        }) {
+            if (node) node->visit();
+        }
+    }
+
+    PreviewBackdrop* PreviewBackdrop::create() {
+        auto ret = new PreviewBackdrop();
+        if (ret->init()) {
+            ret->autorelease();
+            ret->setID("preview-backdrop"_spr);
+            return ret;
+        }
+        delete ret;
+        return nullptr;
+    }
+
+    void PreviewBackdrop::visit() {
+        if (auto preview = TriggerPreview::get()) preview->drawBackdrop();
+    }
+
+    // Objects that pulse follow how loud the song is. The game only measures that
+    // while this is on, and the editor leaves it off.
+    void TriggerPreview::listenToMusic(bool on) {
+        if (m_listening == on) return;
+        m_listening = on;
+        auto audio = FMODAudioEngine::get();
+        if (on) {
+            m_meterBefore = audio->m_metering;
+            audio->m_metering = true;
+            audio->m_pulse1 = audio->m_pulse2 = audio->m_pulse3 = .1f; // what a level starts with
+        }
+        else {
+            audio->m_metering = m_meterBefore;
+        }
     }
 }
 

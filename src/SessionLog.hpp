@@ -54,6 +54,9 @@ namespace sylen {
         float m_secondWork = 0.f;
         float m_worstWork = 0.f;
         double m_worstBehind = 0.0;
+        float m_quietest = 10.f;
+        float m_loudest = 0.f;
+        int m_pulsing = 0;
     };
 
     std::string triggerName(int id);

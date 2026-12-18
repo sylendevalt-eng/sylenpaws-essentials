@@ -29,6 +29,8 @@ namespace sylen {
         cocos2d::CCPoint m_cameraPos;
         float m_angle = 0.f;
 
+        cocos2d::CCPoint m_lastCameraPos;
+
         // The camera we draw with instead: where you're looking in the editor
         bool m_viewApplied = false;
         float m_viewZoom = 1.f;
@@ -38,7 +40,8 @@ namespace sylen {
         bool init(LevelEditorLayer* editor);
         bool seek(double time);
         void hideReal();
-        void step(double delta);
+        void step(double delta, bool last, cocos2d::CCPoint cameraMoved);
+        void rememberPositions();
         void showEverything();
         void logDrawn();
         void wakeLayers(bool awake);
@@ -64,6 +67,8 @@ namespace sylen {
         LevelEditorLayer* editor() const { return m_editor; }
 
         void restoreCamera();
+        // Runs something while the game sees the copy's own camera
+        void withOwnCamera(geode::FunctionRef<void()> run);
         void applyCamera(); // called after the game has worked out the copy's camera
         void beforeEditorDraw();
         void afterEditorDraw();

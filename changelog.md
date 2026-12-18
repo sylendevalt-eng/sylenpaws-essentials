@@ -1,3 +1,8 @@
+# v0.2.4
+- Fixed Area triggers making objects twitch or end up in the wrong place in the preview
+- Area and Follow triggers now use the level camera instead of where you are looking
+- Every preview is now written to a log file. Open the folder from the mod settings page
+
 # v0.2.3
 - Fixed a crash when previewing levels with D, J, S, H or F blocks while Tinker is installed
 

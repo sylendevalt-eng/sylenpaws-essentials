@@ -1,4 +1,5 @@
 #include "TriggerPreview.hpp"
+#include "SessionLog.hpp"
 
 #include <Geode/modify/FMODAudioEngine.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
@@ -132,6 +133,7 @@ namespace sylen {
         m_copyOf.clear();
         if (!m_copy) return;
         log::info("Trigger preview: removing the copy");
+        SessionLog::get().endRun(); // before its objects are gone
         InputGuard input;
         Sandbox sandbox(m_copy);
         this->wakeLayers(false);
@@ -153,6 +155,10 @@ namespace sylen {
         auto started = std::chrono::steady_clock::now();
         std::string text = m_editor->getLevelString();
         auto original = m_editor->m_level;
+        // Written first, so the file shows where it got to if the game crashes here
+        SessionLog::get().event(fmt::format(
+            "Copying \"{}\" ({} objects)", std::string(original->m_levelName), m_editor->m_objects->count()
+        ));
 
         auto level = GJGameLevel::create();
         level->m_levelName = original->m_levelName;
@@ -183,6 +189,7 @@ namespace sylen {
 
         if (!m_copy || !m_copy->m_objects || !m_copy->m_player1 || !m_copy->m_groundLayer || !m_copy->m_uiLayer) {
             log::error("Trigger preview: the copy didn't load completely");
+            SessionLog::get().event("The copy didn't load completely, so the preview is off");
             m_failed = true;
             this->dropCopy();
             return false;
@@ -191,6 +198,7 @@ namespace sylen {
 
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
         log::info("Trigger preview: copied {} objects in {} ms", m_copy->m_objects->count(), ms);
+        SessionLog::get().event(fmt::format("Copied {} objects in {} ms", m_copy->m_objects->count(), ms));
         return true;
     }
 
@@ -214,6 +222,9 @@ namespace sylen {
             start->setStartPos(CCPoint{pos.x, std::max(pos.y, 105.f)});
             start->m_startSettings->m_startSpeed = m_editor->m_levelSettings->m_startSpeed;
         }
+        auto& session = SessionLog::get();
+        session.endRun();
+        session.catchingUp(true);
         m_copy->setActiveStartPosObject(start);
         m_copy->m_isTestMode = true; // never counts as a real attempt
         m_copy->resetLevel();
@@ -225,6 +236,12 @@ namespace sylen {
 
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
         log::info("Trigger preview: started at {:.2f} s (x {:.0f}) in {} ms", time, pos.x, ms);
+        session.catchingUp(false);
+        session.event(fmt::format(
+            "Preview started at {:.2f} s (x {:.0f}), camera effects {}, ready in {} ms",
+            time, pos.x, cameraEnabled() ? "on" : "off", ms
+        ));
+        session.beginRun();
         return true;
     }
 
@@ -247,6 +264,12 @@ namespace sylen {
             "Trigger preview: stopped. Played {:.2f} s in {} frames and {} steps, hid {} layers, {} frames blocked, {} objects switched back on",
             m_time - m_startedAt, m_frames, m_steps, m_hiddenCount, m_blockedFrames, m_revived
         );
+        auto& session = SessionLog::get();
+        session.event(fmt::format(
+            "Preview stopped. Played {:.2f} s in {} frames and {} steps, {} frames blocked by another mod, {} objects switched back on",
+            m_time - m_startedAt, m_frames, m_steps, m_blockedFrames, m_revived
+        ));
+        session.endRun();
         if (!m_copy) return;
         Sandbox sandbox(m_copy);
         this->wakeLayers(false);
@@ -316,10 +339,12 @@ namespace sylen {
         }
         for (int grouped = 0; grouped < 2; grouped++) {
             auto& t = tally[grouped];
-            log::info(
-                "Trigger preview: {} groups: {} on screen, {} switched off, {} without a layer, {} hidden, {} see-through, {} lost",
+            auto text = fmt::format(
+                "{} groups: {} on screen, {} switched off, {} without a layer, {} hidden, {} see-through, {} lost",
                 grouped ? "with" : "without", t.total, t.off, t.noLayer, t.hidden, t.seeThrough, t.lost
             );
+            log::info("Trigger preview: {}", text);
+            SessionLog::get().line("  Objects " + text);
         }
     }
 
@@ -327,7 +352,7 @@ namespace sylen {
     // takes to prepare a start position: every trigger runs, but there's no real
     // player and the normal update loop isn't used. Bot and menu mods take over
     // that loop, which would otherwise freeze the copy.
-    void TriggerPreview::step(double delta) {
+    void TriggerPreview::step(double delta, bool last, CCPoint cameraMoved) {
         auto dt = static_cast<float>(delta);
         auto& state = m_copy->m_gameState;
         auto effects = m_copy->m_effectManager;
@@ -337,12 +362,21 @@ namespace sylen {
         state.m_totalTime += delta;
         state.m_levelTime += delta;
 
+        // The game counts steps too. Area, Move, Rotate and Scale triggers compare
+        // this with the step an object was last moved on, to know when to take the
+        // previous offset away. Without it, offsets pile up and objects twitch.
+        state.m_stepCommandIndex = state.m_commandIndex;
+        state.m_commandIndex += 2;
+        state.m_currentProgress += 2;
+        state.m_positionHistoryClock += static_cast<unsigned int>(std::lround(delta * STEPS_PER_SECOND * 1000.0));
+
         // The invisible player follows the music line
         CCPoint before = player->getPosition();
         CCPoint now = m_copy->posForTime(static_cast<float>(m_time));
         if (!std::isfinite(now.x) || !std::isfinite(now.y)) now = before;
         now.y = std::max(now.y, 105.f);
         auto moved = now - before;
+        player->m_lastPosition = before;
         player->setPosition(now);
 
         effects->updateEffects(dt);
@@ -353,21 +387,53 @@ namespace sylen {
 
         effects->m_unk780 = moved.x;
         effects->m_unk784 = moved.y;
-        effects->m_cameraMoveX = moved.x;
-        effects->m_cameraMoveY = moved.y;
+        effects->m_cameraMoveX = -cameraMoved.x;
+        effects->m_cameraMoveY = -cameraMoved.y;
 
         effects->updateTimers(dt, 1.f);
-        effects->prepareMoveActions(dt, false);
-        m_copy->processMoveActionsStep(dt, true);
+        // Sprites only need to follow on the last step before drawing
+        effects->prepareMoveActions(dt, !last);
+        m_copy->processMoveActionsStep(dt, last);
         effects->postMoveActions();
         m_copy->updateCollisionBlocks();
         m_copy->checkSpawnObjects();
         state.m_currentChannel = state.m_rotateChannel;
         m_copy->checkSpawnObjects();
+        this->rememberPositions();
         effects->postCollisionCheck();
         state.processStateTriggers();
         state.updateTweenActions(dt);
         m_steps++;
+    }
+
+    // Advanced Follow triggers with a delay look up where things were earlier
+    void TriggerPreview::rememberPositions() {
+        auto& state = m_copy->m_gameState;
+        if (state.m_positionHistoryTime && state.m_positionHistoryTime + 1000 > state.m_positionHistoryClock) return;
+        state.m_positionHistoryTime = state.m_positionHistoryClock;
+        state.m_positionHistoryIndex++;
+        for (auto& [id, length] : m_copy->m_savePositionValues) {
+            int slot = 0;
+            CCPoint position;
+            GameObject* object = nullptr;
+            if (id == -3) {
+                slot = state.m_cameraHistorySlot;
+                position = state.m_cameraPosition;
+            }
+            else {
+                if (id == -1) object = m_copy->m_player1;
+                else if (id == -2) object = m_copy->m_player2;
+                else if (auto it = m_copy->m_savePositionObjects.find(id); it != m_copy->m_savePositionObjects.end()) object = it->second;
+                if (!object) continue;
+                slot = object->m_unk52C;
+                position = object->m_lastPosition;
+            }
+            if (slot < 0 || length <= 0) continue;
+            size_t index = static_cast<size_t>(state.m_positionHistoryIndex % length + slot) * 2;
+            if (index + 1 >= state.m_positionHistory.size()) continue;
+            state.m_positionHistory[index] = position.x;
+            state.m_positionHistory[index + 1] = position.y;
+        }
     }
 
     void TriggerPreview::advance() {
@@ -387,6 +453,7 @@ namespace sylen {
             return;
         }
 
+        auto started = std::chrono::steady_clock::now();
         Sandbox sandbox(m_copy);
         m_frames++;
         this->restoreCamera();
@@ -394,10 +461,12 @@ namespace sylen {
         m_copy->m_resumeTimer = 0;
 
         float frame = 0.f;
+        int steps = 0;
         if (behind > .0005) {
             frame = static_cast<float>(behind);
-            int steps = std::clamp(static_cast<int>(std::ceil(behind * STEPS_PER_SECOND)), 1, MAX_STEPS);
-            for (int i = 0; i < steps; i++) this->step(behind / steps);
+            steps = std::clamp(static_cast<int>(std::ceil(behind * STEPS_PER_SECOND)), 1, MAX_STEPS);
+            auto cameraMoved = m_copy->m_gameState.m_cameraStepDiff / static_cast<float>(steps);
+            for (int i = 0; i < steps; i++) this->step(behind / steps, i == steps - 1, cameraMoved);
         }
 
         // Then update what you see, once per frame. This also runs when no time has
@@ -416,6 +485,10 @@ namespace sylen {
         this->showEverything();
         m_copy->updateLevelColors();
         m_copy->updateTimerLabels();
+        m_copy->m_skipArtReload = false; // the game clears this after every update
+
+        auto ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
+        SessionLog::get().frame(m_copy, m_time, behind, steps, ms);
     }
 
     // Gives the copy its own camera back before the game's code looks at it
@@ -427,6 +500,22 @@ namespace sylen {
         if (state.m_cameraZoom == m_viewZoom) state.m_cameraZoom = m_zoom;
         if (state.m_cameraPosition.equals(m_viewPos)) state.m_cameraPosition = m_cameraPos;
         if (state.m_cameraAngle == m_viewAngle) state.m_cameraAngle = m_angle;
+        state.m_cameraLastPosition = m_lastCameraPos;
+    }
+
+    void TriggerPreview::withOwnCamera(FunctionRef<void()> run) {
+        if (!m_copy || !m_viewApplied) return run();
+        auto& state = m_copy->m_gameState;
+        auto zoom = state.m_cameraZoom;
+        auto position = state.m_cameraPosition;
+        auto last = state.m_cameraLastPosition;
+        state.m_cameraZoom = m_zoom;
+        state.m_cameraPosition = m_cameraPos;
+        state.m_cameraLastPosition = m_lastCameraPos;
+        run();
+        state.m_cameraZoom = zoom;
+        state.m_cameraPosition = position;
+        state.m_cameraLastPosition = last;
     }
 
     // The game has just placed the copy's camera where a player would see it.
@@ -437,6 +526,7 @@ namespace sylen {
         m_zoom = state.m_cameraZoom;
         m_cameraPos = state.m_cameraPosition;
         m_angle = state.m_cameraAngle;
+        m_lastCameraPos = state.m_cameraLastPosition;
 
         auto win = CCDirector::get()->getWinSize();
         auto view = m_editor->m_objectLayer;
@@ -566,6 +656,14 @@ class $modify(PreviewBaseLayer, GJBaseGameLayer) {
         m_playbackMode = PlaybackMode::Playing;
         GJBaseGameLayer::updateCameraBGArt(position, zoom);
         m_playbackMode = before;
+    }
+
+    // Area triggers can follow the camera. That means the player's camera, not
+    // wherever you're looking in the editor.
+    void processAreaEffects(std::vector<EnterEffectInstance>* effects, GJAreaActionType type, float dt, bool visibleFrame) {
+        auto preview = TriggerPreview::insideCopy() ? TriggerPreview::get() : nullptr;
+        if (!preview) return GJBaseGameLayer::processAreaEffects(effects, type, dt, visibleFrame);
+        preview->withOwnCamera([&] { GJBaseGameLayer::processAreaEffects(effects, type, dt, visibleFrame); });
     }
 
     // There's no real player, so nothing gets touched

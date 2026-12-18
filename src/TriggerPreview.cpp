@@ -2,6 +2,7 @@
 
 #include <Geode/modify/FMODAudioEngine.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/GameObject.hpp>
 #include <Geode/modify/GameStatsManager.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/modify/PlayerObject.hpp>
@@ -550,10 +551,21 @@ class $modify(PreviewBaseLayer, GJBaseGameLayer) {
     // Bot and menu mods replace this to control normal play. Leave the copy out of it.
     static void onModify(auto& self) {
         (void)self.setHookPriorityPre("GJBaseGameLayer::getModifiedDelta", Priority::First);
+        (void)self.setHookPriorityPre("GJBaseGameLayer::updateCameraBGArt", Priority::First);
     }
     double getModifiedDelta(float dt) {
         if (TriggerPreview::insideCopy()) return dt;
         return GJBaseGameLayer::getModifiedDelta(dt);
+    }
+
+    // Editor mods assume anything that isn't being played is the open editor, and
+    // read it as one. The copy isn't, so say it's being played.
+    void updateCameraBGArt(CCPoint position, float zoom) {
+        if (!TriggerPreview::insideCopy()) return GJBaseGameLayer::updateCameraBGArt(position, zoom);
+        auto before = m_playbackMode;
+        m_playbackMode = PlaybackMode::Playing;
+        GJBaseGameLayer::updateCameraBGArt(position, zoom);
+        m_playbackMode = before;
     }
 
     // There's no real player, so nothing gets touched
@@ -630,6 +642,26 @@ class $modify(PreviewPlayLayer, PlayLayer) {
     }
     void pauseGame(bool unfocused) {
         if (!TriggerPreview::insideCopy()) PlayLayer::pauseGame(unfocused);
+    }
+};
+
+// Editor mods change how some objects look as they're made, and expect the editor
+// to be open. It is, so let them find it while the copy's objects are made.
+class $modify(PreviewObjects, GameObject) {
+    static void onModify(auto& self) {
+        (void)self.setHookPriorityPre("GameObject::objectFromVector", Priority::First);
+    }
+    static GameObject* objectFromVector(
+        std::vector<std::string>& values, std::vector<void*>& exists, GJBaseGameLayer* layer, bool lowDetail
+    ) {
+        auto preview = TriggerPreview::insideCopy() ? TriggerPreview::get() : nullptr;
+        if (!preview) return GameObject::objectFromVector(values, exists, layer, lowDetail);
+        auto gm = GameManager::get();
+        auto before = gm->m_levelEditorLayer;
+        gm->m_levelEditorLayer = preview->editor();
+        auto object = GameObject::objectFromVector(values, exists, layer, lowDetail);
+        gm->m_levelEditorLayer = before;
+        return object;
     }
 };
 

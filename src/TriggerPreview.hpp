@@ -61,6 +61,7 @@ namespace sylen {
         void stop();
         void dropCopy();
         bool isRunning() const { return m_running; }
+        LevelEditorLayer* editor() const { return m_editor; }
 
         void restoreCamera();
         void applyCamera(); // called after the game has worked out the copy's camera

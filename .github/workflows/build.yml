@@ -1,0 +1,22 @@
+name: Build mod
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+
+jobs:
+  build:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the mod
+        id: build
+        uses: geode-sdk/build-geode-mod@main
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SylenPaws Essentials
+          path: ${{ steps.build.outputs.build-output }}

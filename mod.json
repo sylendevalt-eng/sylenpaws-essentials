@@ -1,0 +1,50 @@
+{
+	"geode": "6.1.0",
+	"gd": {
+		"win": "2.2091"
+	},
+	"id": "sylenpaws.essentials",
+	"name": "SylenPaws Essentials",
+	"version": "v0.1.0",
+	"developer": "SylenPaws",
+	"description": "Level editor tools. Ready-made trigger effects, timed to your song.",
+	"tags": ["editor", "utility", "offline"],
+	"dependencies": {
+		"geode.node-ids": ">=v1.25.1"
+	},
+	"settings": {
+		"effects-title": {
+			"type": "title",
+			"name": "Effect presets"
+		},
+		"button-spot": {
+			"type": "string",
+			"name": "Button spot",
+			"description": "Where the effects button sits in the editor. <cy>Top row</c> puts it next to undo and redo. <cy>Custom</c> uses the two position settings below. Reopen the editor to see the change.",
+			"default": "Top row",
+			"one-of": ["Top row", "Custom"]
+		},
+		"button-x": {
+			"type": "int",
+			"name": "Custom spot: left to right",
+			"description": "0 is the left edge of the screen, 100 is the right edge.",
+			"default": 22,
+			"min": 0,
+			"max": 100
+		},
+		"button-y": {
+			"type": "int",
+			"name": "Custom spot: bottom to top",
+			"description": "0 is the bottom of the screen, 100 is the top.",
+			"default": 70,
+			"min": 0,
+			"max": 100
+		},
+		"select-placed": {
+			"type": "bool",
+			"name": "Select after placing",
+			"description": "Selects the new triggers so you can move them right away.",
+			"default": true
+		}
+	}
+}

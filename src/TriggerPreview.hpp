@@ -1,0 +1,60 @@
+#pragma once
+
+#include <Geode/Geode.hpp>
+
+namespace sylen {
+    // Plays the level's triggers on a hidden copy while the editor plays music.
+    // The real objects are never moved, coloured or edited. While the preview is
+    // on screen they are only skipped when drawing.
+    class TriggerPreview : public cocos2d::CCNode {
+    protected:
+        LevelEditorLayer* m_editor = nullptr;
+        PlayLayer* m_copy = nullptr;
+        std::string m_copyOf;       // the level text the copy was made from
+        bool m_running = false;
+        bool m_failed = false;      // something went wrong, so stay off until reopened
+        double m_time = 0.0;        // how far the copy has played, in level seconds
+
+        // The copy's own camera, kept apart from the one we draw with
+        float m_zoom = 1.f;
+        cocos2d::CCPoint m_cameraPos;
+        float m_angle = 0.f;
+
+        // The camera we draw with instead: where you're looking in the editor
+        bool m_viewApplied = false;
+        float m_viewZoom = 1.f;
+        cocos2d::CCPoint m_viewPos;
+        float m_viewAngle = 0.f;
+
+        bool init(LevelEditorLayer* editor);
+        bool seek(double time);
+        void hideReal();
+
+        std::vector<cocos2d::CCNode*> m_hidden;
+
+    public:
+        static TriggerPreview* create(LevelEditorLayer* editor);
+        static TriggerPreview* get();
+        ~TriggerPreview() override;
+
+        static bool enabled();
+        static bool cameraEnabled();
+        static bool insideCopy(); // true while the copy's code is running
+
+        bool needsLoading();
+        bool load();
+        void start();
+        void stop();
+        void dropCopy();
+        bool isRunning() const { return m_running; }
+
+        void restoreCamera();
+        void applyCamera(); // called after the game has worked out the copy's camera
+        void beforeEditorDraw();
+        void afterEditorDraw();
+
+        void update(float dt) override;
+        void visit() override;
+        void onExit() override;
+    };
+}

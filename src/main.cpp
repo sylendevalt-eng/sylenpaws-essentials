@@ -1,4 +1,5 @@
 #include "EffectsPopup.hpp"
+#include "TriggerPreview.hpp"
 
 #include <Geode/modify/EditorUI.hpp>
 
@@ -7,6 +8,9 @@ using namespace geode::prelude;
 class $modify(EssentialsEditorUI, EditorUI) {
     struct Fields {
         Ref<CCMenuItemSpriteExtra> m_effectsButton;
+        Ref<CCMenuItemToggler> m_previewButton;
+        Ref<CCMenuItemToggler> m_cameraButton;
+        bool m_loadingPreview = false;
     };
 
     static void onModify(auto& self) {
@@ -56,11 +60,140 @@ class $modify(EssentialsEditorUI, EditorUI) {
             menu->addChild(button);
             this->addChild(menu, 10);
         }
+        if (Mod::get()->getSettingValue<bool>("trigger-preview")) this->addPreviewButtons();
         return true;
+    }
+
+    // Green when on, grey when off
+    CCMenuItemToggler* previewToggle(char const* icon, char const* saveKey, bool on, char const* onText, char const* offText) {
+        auto face = [&](char const* background) {
+            auto node = CCNode::create();
+            node->setContentSize({24.f, 24.f});
+            node->setAnchorPoint({.5f, .5f});
+            auto back = CCSprite::create(background);
+            back->setScale(24.f / back->getContentWidth());
+            back->setPosition({12.f, 12.f});
+            node->addChild(back);
+            auto picture = CCSprite::createWithSpriteFrameName(icon);
+            limitNodeSize(picture, {17.f, 17.f}, 1.f, .1f);
+            picture->setPosition({12.f, 12.5f});
+            node->addChild(picture, 2);
+            return node;
+        };
+        auto toggle = CCMenuItemExt::createToggler(
+            face("GJ_button_01.png"), face("GJ_button_04.png"),
+            [this, saveKey, onText, offText](CCMenuItemToggler* item) {
+                bool now = !item->isToggled();
+                Mod::get()->setSavedValue(saveKey, now);
+                Notification::create(now ? onText : offText, NotificationIcon::None, 1.f)->show();
+                this->previewSettingChanged();
+            }
+        );
+        toggle->toggle(on);
+        return toggle;
+    }
+
+    void addPreviewButtons() {
+        auto preview = sylen::TriggerPreview::create(m_editorLayer);
+        if (!preview) return;
+
+        // Draw right after the level's objects, underneath the editor's buttons
+        CCNode* objects = m_editorLayer->m_objectLayer;
+        while (objects->getParent() && objects->getParent() != m_editorLayer) objects = objects->getParent();
+        if (objects->getParent() == m_editorLayer) m_editorLayer->insertAfter(preview, objects);
+        else m_editorLayer->addChild(preview);
+
+        m_fields->m_previewButton = previewToggle(
+            "edit_eMoveComBtn_001.png", "trigger-preview", sylen::TriggerPreview::enabled(),
+            "Trigger preview on", "Trigger preview off"
+        );
+        m_fields->m_previewButton->setID("trigger-preview-button"_spr);
+        m_fields->m_cameraButton = previewToggle(
+            "edit_eZoomBtn_001.png", "trigger-preview-camera", sylen::TriggerPreview::cameraEnabled(),
+            "Camera effects on", "Camera effects off"
+        );
+        m_fields->m_cameraButton->setID("preview-camera-button"_spr);
+
+        if (auto row = this->getChildByID("playback-menu")) {
+            row->addChild(m_fields->m_previewButton);
+            row->addChild(m_fields->m_cameraButton);
+            row->updateLayout();
+        }
+        else {
+            auto win = CCDirector::get()->getWinSize();
+            auto menu = CCMenu::create();
+            menu->setPosition({0.f, 0.f});
+            m_fields->m_previewButton->setPosition({60.f, win.height - 90.f});
+            m_fields->m_cameraButton->setPosition({90.f, win.height - 90.f});
+            menu->addChild(m_fields->m_previewButton);
+            menu->addChild(m_fields->m_cameraButton);
+            this->addChild(menu, 10);
+        }
+        this->updatePreviewButtons();
+    }
+
+    void updatePreviewButtons() {
+        auto shown = !m_fields->m_effectsButton || m_fields->m_effectsButton->isVisible();
+        if (auto button = m_fields->m_previewButton) button->setVisible(shown);
+        if (auto button = m_fields->m_cameraButton) button->setVisible(shown && sylen::TriggerPreview::enabled());
+    }
+
+    void previewSettingChanged() {
+        this->updatePreviewButtons();
+        auto preview = sylen::TriggerPreview::get();
+        if (!preview || !preview->isRunning()) return;
+        if (sylen::TriggerPreview::enabled()) preview->start(); // apply the camera switch right away
+        else preview->stop();
+    }
+
+    void onPlayback(CCObject* sender) {
+        auto preview = sylen::TriggerPreview::get();
+        if (m_fields->m_loadingPreview) return;
+        if (!preview || m_playbackActive || !sylen::TriggerPreview::enabled()) {
+            // Stopping the music, or playing it without a preview
+            if (preview) preview->stop();
+            EditorUI::onPlayback(sender);
+            return;
+        }
+        if (m_editorLayer->m_levelSettings->m_platformerMode) {
+            Notification::create("Trigger preview doesn't work in platformer levels", NotificationIcon::Info)->show();
+            EditorUI::onPlayback(sender);
+            return;
+        }
+        if (!preview->needsLoading()) {
+            EditorUI::onPlayback(sender);
+            if (m_playbackActive) preview->start();
+            return;
+        }
+
+        // Show the message first, then load, then start the music
+        m_fields->m_loadingPreview = true;
+        Notification::create("Loading trigger preview", NotificationIcon::Loading, .5f)->show();
+        this->runAction(CCSequence::create(
+            CCDelayTime::create(.15f),
+            CallFuncExt::create([this] {
+                m_fields->m_loadingPreview = false;
+                auto preview = sylen::TriggerPreview::get();
+                if (!preview || m_playbackActive) return;
+                bool loaded = preview->load();
+                if (!loaded) {
+                    Notification::create("Trigger preview couldn't load this level", NotificationIcon::Error)->show();
+                }
+                EditorUI::onPlayback(nullptr);
+                if (loaded && m_playbackActive) preview->start();
+            }),
+            nullptr
+        ));
+    }
+
+    void onPlaytest(CCObject* sender) {
+        if (auto preview = sylen::TriggerPreview::get()) preview->stop();
+        EditorUI::onPlaytest(sender);
     }
 
     void showUI(bool show) {
         EditorUI::showUI(show);
         if (auto button = m_fields->m_effectsButton) button->setVisible(show);
+        this->updatePreviewButtons();
     }
 };

@@ -15,6 +15,13 @@ namespace sylen {
         bool m_failed = false;      // something went wrong, so stay off until reopened
         double m_time = 0.0;        // how far the copy has played, in level seconds
 
+        // For the log, to see what went wrong if it doesn't play
+        double m_startedAt = 0.0;
+        int m_frames = 0;
+        int m_steps = 0;
+        int m_hiddenCount = 0;
+        int m_blockedFrames = 0;
+
         // The copy's own camera, kept apart from the one we draw with
         float m_zoom = 1.f;
         cocos2d::CCPoint m_cameraPos;
@@ -29,6 +36,8 @@ namespace sylen {
         bool init(LevelEditorLayer* editor);
         bool seek(double time);
         void hideReal();
+        void step(double delta);
+        void advance();
 
         std::vector<cocos2d::CCNode*> m_hidden;
 
@@ -53,7 +62,6 @@ namespace sylen {
         void beforeEditorDraw();
         void afterEditorDraw();
 
-        void update(float dt) override;
         void visit() override;
         void onExit() override;
     };

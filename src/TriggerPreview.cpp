@@ -78,8 +78,8 @@ namespace sylen {
 #endif
         };
 
-        constexpr double MAX_STEP = 1.0 / 30.0;
-        constexpr int MAX_STEPS = 6;
+        constexpr double STEPS_PER_SECOND = 240.0; // same as normal play
+        constexpr int MAX_STEPS = 8;               // per frame, so slow frames stay affordable
     }
 
     bool TriggerPreview::insideCopy() { return s_depth > 0; }
@@ -102,8 +102,6 @@ namespace sylen {
         m_editor = editor;
         this->setID("trigger-preview"_spr);
         s_preview = this;
-        // After the editor has moved the music line
-        this->scheduleUpdateWithPriority(10);
         return true;
     }
 
@@ -210,6 +208,8 @@ namespace sylen {
         m_copy->m_resumeTimer = 0;
         m_copy->m_started = true;
         m_time = time;
+        m_startedAt = time;
+        m_frames = m_steps = m_blockedFrames = 0;
 
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
         log::info("Trigger preview: started at {:.2f} s (x {:.0f}) in {} ms", time, pos.x, ms);
@@ -226,14 +226,64 @@ namespace sylen {
         if (!m_running) return;
         m_running = false;
         this->afterEditorDraw();
-        log::info("Trigger preview: stopped");
+        log::info(
+            "Trigger preview: stopped. Played {:.2f} s in {} frames and {} steps, hid {} layers, {} frames blocked",
+            m_time - m_startedAt, m_frames, m_steps, m_hiddenCount, m_blockedFrames
+        );
     }
 
-    void TriggerPreview::update(float) {
+    // Moves the copy forward by one small step. These are the same steps the game
+    // takes to prepare a start position: every trigger runs, but there's no real
+    // player and the normal update loop isn't used. Bot and menu mods take over
+    // that loop, which would otherwise freeze the copy.
+    void TriggerPreview::step(double delta) {
+        auto dt = static_cast<float>(delta);
+        auto& state = m_copy->m_gameState;
+        auto effects = m_copy->m_effectManager;
+        auto player = m_copy->m_player1;
+
+        m_time += delta;
+        state.m_totalTime += delta;
+        state.m_levelTime += delta;
+
+        // The invisible player follows the music line
+        CCPoint before = player->getPosition();
+        CCPoint now = m_copy->posForTime(static_cast<float>(m_time));
+        if (!std::isfinite(now.x) || !std::isfinite(now.y)) now = before;
+        now.y = std::max(now.y, 105.f);
+        auto moved = now - before;
+        player->setPosition(now);
+
+        effects->updateEffects(dt);
+        for (auto& [id, value] : effects->m_unkMap288) value = false;
+        m_copy->m_spawnTuples.clear();
+        effects->updateSpawnTriggers(dt);
+        m_copy->m_spawnTuples.clear();
+
+        effects->m_unk780 = moved.x;
+        effects->m_unk784 = moved.y;
+        effects->m_cameraMoveX = moved.x;
+        effects->m_cameraMoveY = moved.y;
+
+        effects->updateTimers(dt, 1.f);
+        effects->prepareMoveActions(dt, false);
+        m_copy->processMoveActionsStep(dt, true);
+        effects->postMoveActions();
+        m_copy->updateCollisionBlocks();
+        m_copy->checkSpawnObjects();
+        state.m_currentChannel = state.m_rotateChannel;
+        m_copy->checkSpawnObjects();
+        effects->postCollisionCheck();
+        state.processStateTriggers();
+        state.updateTweenActions(dt);
+        m_steps++;
+    }
+
+    void TriggerPreview::advance() {
         if (!m_running) return;
         auto ui = m_editor->m_editorUI;
         // The music can stop in many ways, so check the editor itself every frame
-        if (!ui || !ui->m_playbackActive || m_editor->m_playbackMode != PlaybackMode::Not) {
+        if (!ui || !ui->m_playbackActive) {
             this->stop();
             return;
         }
@@ -247,24 +297,31 @@ namespace sylen {
         }
 
         Sandbox sandbox(m_copy);
-        for (int i = 0; i < MAX_STEPS && behind > .0005; i++) {
-            double step = std::min(behind, MAX_STEP);
-            auto pos = m_editor->m_drawGridLayer->posForTime(static_cast<float>(m_time));
-            if (std::isfinite(pos.x)) {
-                // Put the invisible player on the music line
-                CCPoint at {pos.x, std::max(pos.y, 105.f)};
-                m_copy->m_player1->setPosition(at);
-                m_copy->m_player1->m_yVelocity = 0.0;
-                m_copy->m_player1->m_isDead = false;
-            }
-            this->restoreCamera();
-            m_copy->m_resumeTimer = 0;
-            m_copy->m_started = true;
+        m_frames++;
+        this->restoreCamera();
+        m_copy->m_started = true;
+        m_copy->m_resumeTimer = 0;
 
-            m_copy->update(static_cast<float>(step));
-            m_time += step;
-            behind -= step;
+        float frame = 0.f;
+        if (behind > .0005) {
+            frame = static_cast<float>(behind);
+            int steps = std::clamp(static_cast<int>(std::ceil(behind * STEPS_PER_SECOND)), 1, MAX_STEPS);
+            for (int i = 0; i < steps; i++) this->step(behind / steps);
         }
+
+        // Then update what you see, once per frame. This also runs when no time has
+        // passed, so scrolling and zooming stay smooth.
+        m_copy->updateCamera(frame);
+        m_copy->updateGradientLayers();
+        m_copy->updateShaderLayer(frame);
+
+        // The game fills this in while showing objects. If it's still empty after,
+        // another mod stopped it.
+        m_copy->m_cameraWidth = -1.f;
+        m_copy->updateVisibility(frame);
+        if (m_copy->m_cameraWidth < 0.f) m_blockedFrames++;
+        m_copy->updateLevelColors();
+        m_copy->updateTimerLabels();
     }
 
     // Gives the copy its own camera back before the game's code looks at it
@@ -336,7 +393,10 @@ namespace sylen {
     }
 
     void TriggerPreview::beforeEditorDraw() {
-        if (m_running && m_hidden.empty()) this->hideReal();
+        this->advance();
+        if (!m_running || !m_hidden.empty()) return;
+        this->hideReal();
+        m_hiddenCount = static_cast<int>(m_hidden.size());
     }
 
     void TriggerPreview::afterEditorDraw() {
@@ -392,6 +452,15 @@ class $modify(PreviewBaseLayer, GJBaseGameLayer) {
         if (preview) preview->restoreCamera();
         GJBaseGameLayer::updateCamera(dt);
         if (preview) preview->applyCamera();
+    }
+
+    // Bot and menu mods replace this to control normal play. Leave the copy out of it.
+    static void onModify(auto& self) {
+        (void)self.setHookPriorityPre("GJBaseGameLayer::getModifiedDelta", Priority::First);
+    }
+    double getModifiedDelta(float dt) {
+        if (TriggerPreview::insideCopy()) return dt;
+        return GJBaseGameLayer::getModifiedDelta(dt);
     }
 
     // There's no real player, so nothing gets touched

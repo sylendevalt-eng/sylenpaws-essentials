@@ -21,6 +21,8 @@ namespace sylen {
         int m_steps = 0;
         int m_hiddenCount = 0;
         int m_blockedFrames = 0;
+        int m_revived = 0;
+        bool m_layersAwake = false;
 
         // The copy's own camera, kept apart from the one we draw with
         float m_zoom = 1.f;
@@ -37,6 +39,9 @@ namespace sylen {
         bool seek(double time);
         void hideReal();
         void step(double delta);
+        void showEverything();
+        void logDrawn();
+        void wakeLayers(bool awake);
         void advance();
 
         std::vector<cocos2d::CCNode*> m_hidden;

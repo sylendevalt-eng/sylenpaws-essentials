@@ -1,3 +1,7 @@
+# v0.2.2
+- Objects that nothing moves now show up in the trigger preview too
+- Animate triggers, monsters and particles now play in the preview
+
 # v0.2.1
 - Fixed the trigger preview standing still when bot or menu mods are installed
 

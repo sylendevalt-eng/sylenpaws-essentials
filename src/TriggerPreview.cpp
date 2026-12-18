@@ -4,6 +4,7 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/GameStatsManager.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/PlayerObject.hpp>
 
 using namespace geode::prelude;
 
@@ -80,6 +81,15 @@ namespace sylen {
 
         constexpr double STEPS_PER_SECOND = 240.0; // same as normal play
         constexpr int MAX_STEPS = 8;               // per frame, so slow frames stay affordable
+
+        // Makes the engine work out a sprite's corners again on the next draw
+        void refresh(CCSprite* sprite) {
+            if (!sprite) return;
+            sprite->setDirty(true);
+            for (auto child : CCArrayExt<CCNode*>(sprite->getChildren())) {
+                if (auto part = typeinfo_cast<CCSprite*>(child)) refresh(part);
+            }
+        }
     }
 
     bool TriggerPreview::insideCopy() { return s_depth > 0; }
@@ -123,6 +133,7 @@ namespace sylen {
         log::info("Trigger preview: removing the copy");
         InputGuard input;
         Sandbox sandbox(m_copy);
+        this->wakeLayers(false);
         auto copy = m_copy;
         m_copy = nullptr;
         if (copy->m_shaderLayer) copy->m_shaderLayer->onExit();
@@ -209,7 +220,7 @@ namespace sylen {
         m_copy->m_started = true;
         m_time = time;
         m_startedAt = time;
-        m_frames = m_steps = m_blockedFrames = 0;
+        m_frames = m_steps = m_blockedFrames = m_revived = 0;
 
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
         log::info("Trigger preview: started at {:.2f} s (x {:.0f}) in {} ms", time, pos.x, ms);
@@ -219,7 +230,12 @@ namespace sylen {
     void TriggerPreview::start() {
         if (!m_copy || m_failed) return;
         m_running = this->seek(m_editor->m_drawGridLayer->m_playbackTime);
-        if (!m_running) log::warn("Trigger preview: couldn't start here");
+        if (!m_running) {
+            log::warn("Trigger preview: couldn't start here");
+            return;
+        }
+        Sandbox sandbox(m_copy);
+        this->wakeLayers(true);
     }
 
     void TriggerPreview::stop() {
@@ -227,9 +243,83 @@ namespace sylen {
         m_running = false;
         this->afterEditorDraw();
         log::info(
-            "Trigger preview: stopped. Played {:.2f} s in {} frames and {} steps, hid {} layers, {} frames blocked",
-            m_time - m_startedAt, m_frames, m_steps, m_hiddenCount, m_blockedFrames
+            "Trigger preview: stopped. Played {:.2f} s in {} frames and {} steps, hid {} layers, {} frames blocked, {} objects switched back on",
+            m_time - m_startedAt, m_frames, m_steps, m_hiddenCount, m_blockedFrames, m_revived
         );
+        if (!m_copy) return;
+        Sandbox sandbox(m_copy);
+        this->wakeLayers(false);
+    }
+
+    // Monster animations and particles only play on layers the engine thinks are
+    // on screen. The copy never is, so say so for just its object layers.
+    void TriggerPreview::wakeLayers(bool awake) {
+        if (!m_copy || m_layersAwake == awake) return;
+        m_layersAwake = awake;
+        for (CCNode* layer : {m_copy->m_objectParent, m_copy->m_inShaderParent, m_copy->m_aboveShaderParent}) {
+            if (!layer || layer->isRunning() == awake) continue;
+            // One of these can be inside another one
+            if (awake) layer->onEnter();
+            else layer->onExit();
+        }
+    }
+
+    // Everything the game picked for this frame should really be drawn. Objects
+    // that never move are only worked out once, so if that gets lost they stay
+    // gone. Work them out again every frame instead, like moving ones.
+    void TriggerPreview::showEverything() {
+        int count = std::min(m_copy->m_activeObjectsCount, static_cast<int>(m_copy->m_activeObjects.size()));
+        for (int i = 0; i < count; i++) {
+            auto object = m_copy->m_activeObjects[i];
+            if (!object || object->m_isGroupDisabled || object->m_isDisabled || object->m_isDisabled2 || object->m_isInvisible) continue;
+            if (!object->m_isActivated || !object->getParent()) {
+                // Take the glow off first, because switching on adds it again
+                if (auto glow = object->m_glowSprite; glow && glow->getParent()) glow->removeFromParentAndCleanup(false);
+                object->m_isActivated = false;
+                object->activateObject();
+                m_revived++;
+            }
+            else if (!object->isVisible()) {
+                object->setVisible(true);
+                m_revived++;
+            }
+            refresh(object);
+            refresh(object->m_colorSprite);
+            refresh(object->m_glowSprite);
+        }
+    }
+
+    // Once per run, count what's on screen, split into objects with and without groups
+    void TriggerPreview::logDrawn() {
+        struct Tally { int total = 0, off = 0, noLayer = 0, hidden = 0, seeThrough = 0, lost = 0; } tally[2];
+        int count = std::min(m_copy->m_activeObjectsCount, static_cast<int>(m_copy->m_activeObjects.size()));
+        for (int i = 0; i < count; i++) {
+            auto object = m_copy->m_activeObjects[i];
+            if (!object) continue;
+            auto& t = tally[object->m_groupCount > 0];
+            t.total++;
+            if (!object->m_isActivated) t.off++;
+            else if (!object->getParent()) t.noLayer++;
+            else if (!object->isVisible()) t.hidden++;
+            else if (object->getOpacity() == 0) t.seeThrough++;
+            else if (auto atlas = object->getTextureAtlas()) {
+                auto index = object->getAtlasIndex();
+                if (index >= atlas->getTotalQuads()) t.lost++;
+                else {
+                    auto mine = object->getQuad();
+                    auto& drawn = atlas->getQuads()[index];
+                    bool empty = mine.bl.vertices.x == mine.tr.vertices.x && mine.bl.vertices.y == mine.tr.vertices.y;
+                    if ((empty && !object->isDirty()) || mine.bl.vertices.x != drawn.bl.vertices.x || mine.bl.vertices.y != drawn.bl.vertices.y) t.lost++;
+                }
+            }
+        }
+        for (int grouped = 0; grouped < 2; grouped++) {
+            auto& t = tally[grouped];
+            log::info(
+                "Trigger preview: {} groups: {} on screen, {} switched off, {} without a layer, {} hidden, {} see-through, {} lost",
+                grouped ? "with" : "without", t.total, t.off, t.noLayer, t.hidden, t.seeThrough, t.lost
+            );
+        }
     }
 
     // Moves the copy forward by one small step. These are the same steps the game
@@ -320,6 +410,9 @@ namespace sylen {
         m_copy->m_cameraWidth = -1.f;
         m_copy->updateVisibility(frame);
         if (m_copy->m_cameraWidth < 0.f) m_blockedFrames++;
+        // Counted before the repair below, so the log shows what was wrong
+        if (m_frames == 20) this->logDrawn();
+        this->showEverything();
         m_copy->updateLevelColors();
         m_copy->updateTimerLabels();
     }
@@ -537,6 +630,13 @@ class $modify(PreviewPlayLayer, PlayLayer) {
     }
     void pauseGame(bool unfocused) {
         if (!TriggerPreview::insideCopy()) PlayLayer::pauseGame(unfocused);
+    }
+};
+
+// The flash when a player appears
+class $modify(PreviewPlayer, PlayerObject) {
+    void playSpawnEffect() {
+        if (!TriggerPreview::insideCopy()) PlayerObject::playSpawnEffect();
     }
 };
 

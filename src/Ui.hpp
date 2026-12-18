@@ -1,0 +1,114 @@
+#pragma once
+
+#include <Geode/Geode.hpp>
+#include <Geode/ui/TextInput.hpp>
+
+// Small drawing helpers shared by the mod's windows, all made from the game's own textures
+namespace sylen::ui {
+    using namespace geode::prelude;
+
+    inline constexpr ccColor3B WHITE {255, 255, 255};
+    inline constexpr ccColor3B PICKED {90, 255, 255};
+    inline constexpr ccColor3B BROWN {130, 64, 33}; // the darker brown the game uses inside its windows
+
+    // A stretched game texture. Small boxes are drawn smaller so the corners stay neat.
+    inline NineSlice* box(CCNode* parent, char const* sprite, CCRect area, ccColor3B color, GLubyte opacity, float scale = 1.f) {
+        auto node = NineSlice::create(sprite);
+        node->setScale(scale);
+        node->setContentSize(area.size / scale);
+        node->setPosition({area.getMidX(), area.getMidY()});
+        node->setColor(color);
+        node->setOpacity(opacity);
+        parent->addChild(node);
+        return node;
+    }
+
+    inline CCSprite* icon(char const* frame, float size) {
+        auto sprite = CCSprite::createWithSpriteFrameName(frame);
+        limitNodeSize(sprite, {size, size}, 1.f, .05f);
+        return sprite;
+    }
+
+    inline ccColor4F fill(ccColor3B c, float a = 1.f) {
+        return {c.r / 255.f, c.g / 255.f, c.b / 255.f, a};
+    }
+
+    inline void rect(CCDrawNode* node, float x, float y, float w, float h, ccColor4F color) {
+        CCPoint points[] {{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}};
+        node->drawPolygon(points, 4, color, 0.f, {0, 0, 0, 0});
+    }
+
+    inline CCLabelBMFont* label(
+        CCNode* parent, std::string const& text, char const* font, CCPoint pos, float scale,
+        ccColor3B color, CCPoint anchor = {0.f, .5f}, float maxWidth = 0.f
+    ) {
+        auto node = CCLabelBMFont::create(text.c_str(), font);
+        node->setAnchorPoint(anchor);
+        node->setPosition(pos);
+        node->setScale(scale);
+        if (maxWidth > 0.f) node->limitLabelWidth(maxWidth, scale, .1f);
+        node->setColor(color);
+        parent->addChild(node, 2);
+        return node;
+    }
+
+    inline CCMenu* menuIn(CCNode* parent, CCSize size) {
+        auto menu = CCMenu::create();
+        menu->ignoreAnchorPointForPosition(false);
+        menu->setAnchorPoint({0.f, 0.f});
+        menu->setPosition({0.f, 0.f});
+        menu->setContentSize(size);
+        parent->addChild(menu, 3);
+        return menu;
+    }
+
+    // A tiny window that asks for a name
+    class NamePopup : public Popup {
+    protected:
+        TextInput* m_input = nullptr;
+        geode::Function<void(std::string)> m_done;
+
+        bool init(std::string const& title, std::string const& start, char const* placeholder, geode::Function<void(std::string)> done) {
+            if (!Popup::init(260.f, 118.f)) return false;
+            m_done = std::move(done);
+
+            label(m_mainLayer, title, "goldFont.fnt", {130.f, 96.f}, .7f, WHITE, {.5f, .5f}, 210.f);
+
+            m_input = TextInput::create(220.f, placeholder, "bigFont.fnt");
+            m_input->setCommonFilter(CommonFilter::Any);
+            m_input->setMaxCharCount(20);
+            m_input->setString(start);
+            m_input->setPosition({130.f, 64.f});
+            m_mainLayer->addChild(m_input, 3);
+
+            auto spr = ButtonSprite::create("Save", "goldFont.fnt", "GJ_button_01.png", .8f);
+            spr->setScale(.7f);
+            auto btn = CCMenuItemExt::createSpriteExtra(spr, [this](auto) { this->finish(); });
+            btn->setPosition({130.f, 26.f});
+            m_buttonMenu->addChild(btn);
+            return true;
+        }
+
+        void finish() {
+            auto name = string::trim(m_input->getString());
+            if (name.empty()) {
+                Notification::create("Type a name first", NotificationIcon::Warning)->show();
+                return;
+            }
+            auto done = std::move(m_done);
+            this->onClose(nullptr);
+            done(name);
+        }
+
+    public:
+        static NamePopup* create(std::string const& title, std::string const& start, char const* placeholder, geode::Function<void(std::string)> done) {
+            auto ret = new NamePopup();
+            if (ret->init(title, start, placeholder, std::move(done))) {
+                ret->autorelease();
+                return ret;
+            }
+            delete ret;
+            return nullptr;
+        }
+    };
+}

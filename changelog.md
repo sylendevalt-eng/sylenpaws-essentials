@@ -1,3 +1,9 @@
+# v0.3.0
+- New tools window behind one button. Effect presets moved in there
+- Bookmarks: save spots in a level and jump back to them, from the window or with Alt+B, Alt+. and Alt+,
+- Lag map: colors the bar at the top of the editor by how many objects would be on screen
+- A map of the whole level. Click it to go there
+
 # v0.2.7
 - Fixed a game bug where recolored orbs and pads flash their original color when you use them
 - Sparkles on recolored orbs and pads now match their color

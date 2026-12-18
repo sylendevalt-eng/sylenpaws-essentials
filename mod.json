@@ -5,26 +5,27 @@
 	},
 	"id": "sylenpaws.essentials",
 	"name": "SylenPaws Essentials",
-	"version": "v0.2.7",
+	"version": "v0.3.0",
 	"developer": "SylenPaws",
-	"description": "Level editor tools. Ready-made trigger effects, timed to your song.",
+	"description": "Level editor tools: trigger effects, a trigger preview, bookmarks and a lag map.",
 	"tags": [
 		"editor",
 		"utility",
 		"offline"
 	],
 	"dependencies": {
-		"geode.node-ids": ">=v1.25.1"
+		"geode.node-ids": ">=v1.25.1",
+		"cvolton.level-id-api": ">=v2.0.0"
 	},
 	"settings": {
 		"effects-title": {
 			"type": "title",
-			"name": "Effect presets"
+			"name": "Tools button"
 		},
 		"button-spot": {
 			"type": "string",
 			"name": "Button spot",
-			"description": "Where the effects button sits in the editor. <cy>Top row</c> puts it next to undo and redo. <cy>Custom</c> uses the two position settings below. Reopen the editor to see the change.",
+			"description": "Where the tools button sits in the editor. <cy>Top row</c> puts it next to undo and redo. <cy>Custom</c> uses the two position settings below. Reopen the editor to see the change.",
 			"default": "Top row",
 			"one-of": [
 				"Top row",
@@ -50,8 +51,39 @@
 		"select-placed": {
 			"type": "bool",
 			"name": "Select after placing",
-			"description": "Selects the new triggers so you can move them right away.",
+			"description": "After placing an effect, selects the new triggers so you can move them right away.",
 			"default": true
+		},
+		"bookmarks-title": {
+			"type": "title",
+			"name": "Bookmarks"
+		},
+		"bookmark-add": {
+			"type": "keybind",
+			"name": "Add bookmark",
+			"description": "Saves the spot you are looking at.",
+			"default": [
+				"Alt+B"
+			],
+			"category": "editor"
+		},
+		"bookmark-next": {
+			"type": "keybind",
+			"name": "Next bookmark",
+			"description": "Goes to the next bookmark on the right.",
+			"default": [
+				"Alt+OEMPeriod"
+			],
+			"category": "editor"
+		},
+		"bookmark-previous": {
+			"type": "keybind",
+			"name": "Previous bookmark",
+			"description": "Goes to the next bookmark on the left.",
+			"default": [
+				"Alt+OEMComma"
+			],
+			"category": "editor"
 		},
 		"preview-title": {
 			"type": "title",

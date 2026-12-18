@@ -1,5 +1,6 @@
-#include "EffectsPopup.hpp"
+#include "ToolsPopup.hpp"
 #include "TriggerPreview.hpp"
+#include "Ui.hpp"
 
 #include <Geode/modify/EditorUI.hpp>
 
@@ -7,7 +8,7 @@ using namespace geode::prelude;
 
 class $modify(EssentialsEditorUI, EditorUI) {
     struct Fields {
-        Ref<CCMenuItemSpriteExtra> m_effectsButton;
+        Ref<CCMenuItemSpriteExtra> m_toolsButton;
         Ref<CCMenuItemToggler> m_previewButton;
         Ref<CCMenuItemToggler> m_cameraButton;
         bool m_loadingPreview = false;
@@ -31,16 +32,15 @@ class $modify(EssentialsEditorUI, EditorUI) {
             back->setPosition({15.f, 15.f});
             face->addChild(back);
         }
-        auto picture = CCSprite::createWithSpriteFrameName(sylen::kindIcon(sylen::Kind::Shake));
-        limitNodeSize(picture, {22.f, 22.f}, 1.f, .1f);
+        auto picture = sylen::ui::icon("GJ_hammerIcon_001.png", 22.f);
         picture->setPosition({15.f, 15.5f});
         face->addChild(picture, 2);
 
         auto button = CCMenuItemExt::createSpriteExtra(face, [this](auto) {
-            if (auto popup = sylen::EffectsPopup::create(this)) popup->show();
+            if (auto popup = sylen::ToolsPopup::create(this)) popup->show();
         });
-        button->setID("effects-button"_spr);
-        m_fields->m_effectsButton = button;
+        button->setID("tools-button"_spr);
+        m_fields->m_toolsButton = button;
 
         auto row = this->getChildByID("undo-menu");
         bool custom = Mod::get()->getSettingValue<std::string>("button-spot") == "Custom";
@@ -51,7 +51,7 @@ class $modify(EssentialsEditorUI, EditorUI) {
         else {
             auto win = CCDirector::get()->getWinSize();
             auto menu = CCMenu::create();
-            menu->setID("effects-menu"_spr);
+            menu->setID("tools-menu"_spr);
             menu->setPosition({0.f, 0.f});
             button->setPosition({
                 win.width * Mod::get()->getSettingValue<int64_t>("button-x") / 100.f,
@@ -61,7 +61,43 @@ class $modify(EssentialsEditorUI, EditorUI) {
             this->addChild(menu, 10);
         }
         if (Mod::get()->getSettingValue<bool>("trigger-preview")) this->addPreviewButtons();
+
+        // The lag map and the bookmarks, drawn on the bar but under its handle
+        if (m_positionSlider) {
+            if (auto overlay = sylen::BarOverlay::create(this)) {
+                if (auto groove = m_positionSlider->m_groove; groove && groove->getParent() == m_positionSlider) {
+                    m_positionSlider->insertAfter(overlay, groove);
+                }
+                else m_positionSlider->addChild(overlay);
+            }
+        }
+        this->addShortcut("bookmark-add", [this] { sylen::bookmarks::quickAdd(this); });
+        this->addShortcut("bookmark-next", [this] { sylen::bookmarks::jump(this, true); });
+        this->addShortcut("bookmark-previous", [this] { sylen::bookmarks::jump(this, false); });
         return true;
+    }
+
+    void addShortcut(char const* setting, auto action) {
+        this->addEventListener(
+            KeybindSettingPressedEvent(Mod::get(), setting),
+            [this, action](Keybind const&, bool down, bool repeat, double) {
+                if (down && !repeat && this->canUseShortcuts()) action();
+            }
+        );
+    }
+
+    // Not while playing, paused, or typing in a window
+    bool canUseShortcuts() {
+        if (m_editorLayer->m_playbackMode != PlaybackMode::Not || m_playbackActive) return false;
+        auto hasWindow = [](CCNode* parent) {
+            if (!parent) return false;
+            for (auto child : parent->getChildrenExt()) {
+                if (!child->isVisible()) continue;
+                if (typeinfo_cast<FLAlertLayer*>(child) || typeinfo_cast<CCBlockLayer*>(child)) return true;
+            }
+            return false;
+        };
+        return !hasWindow(CCScene::get()) && !hasWindow(m_editorLayer) && !hasWindow(this);
     }
 
     // Green when on, grey when off
@@ -138,7 +174,7 @@ class $modify(EssentialsEditorUI, EditorUI) {
     }
 
     void updatePreviewButtons() {
-        auto shown = !m_fields->m_effectsButton || m_fields->m_effectsButton->isVisible();
+        auto shown = !m_fields->m_toolsButton || m_fields->m_toolsButton->isVisible();
         if (auto button = m_fields->m_previewButton) button->setVisible(shown);
         if (auto button = m_fields->m_cameraButton) button->setVisible(shown && sylen::TriggerPreview::enabled());
     }
@@ -200,7 +236,7 @@ class $modify(EssentialsEditorUI, EditorUI) {
 
     void showUI(bool show) {
         EditorUI::showUI(show);
-        if (auto button = m_fields->m_effectsButton) button->setVisible(show);
+        if (auto button = m_fields->m_toolsButton) button->setVisible(show);
         this->updatePreviewButtons();
     }
 };

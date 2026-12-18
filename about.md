@@ -2,11 +2,21 @@
 
 Tools for the Geometry Dash level editor.
 
+Open the editor and press the button with the hammer to see them all.
+
 ## Effect presets
 
-Open the editor and press the button with three colored bars. Pick an effect, adjust it, and press **Place**. The triggers appear in the middle of your screen, timed to your song's BPM.
+Pick an effect, adjust it, and press **Place**. The triggers appear in the middle of your screen, timed to your song's BPM.
 
 Press **+ Save selected** to turn the triggers you've selected into your own preset.
+
+## Bookmarks
+
+Save the spot you're looking at and jump back to it later. Press **Alt+B** to add one, and **Alt+.** or **Alt+,** to move between them. You can change the keys in the settings. Bookmarks are kept on your computer, not in the level.
+
+## Lag map
+
+Colors the bar at the top of the editor: green is light, red is heavy. It counts the objects that would be on screen at that spot, where they are in the editor. Triggers aren't counted, and neither are objects that move there later.
 
 ## Trigger preview
 

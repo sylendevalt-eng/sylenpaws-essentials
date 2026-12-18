@@ -1,6 +1,8 @@
 #include "LevelMap.hpp"
 #include "Ui.hpp"
 
+#include <algorithm>
+#include <ranges>
 #include <cvolton.level-id-api/EditorIDs.hpp>
 
 using namespace geode::prelude;

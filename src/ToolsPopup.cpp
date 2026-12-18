@@ -2,6 +2,8 @@
 #include "EffectsPopup.hpp"
 #include "Ui.hpp"
 
+#include <algorithm>
+
 using namespace geode::prelude;
 
 namespace sylen {

@@ -74,6 +74,7 @@ namespace sylen {
         void stop();
         void dropCopy();
         bool isRunning() const { return m_running; }
+        bool hasFailed() const { return m_failed; }
         LevelEditorLayer* editor() const { return m_editor; }
 
         void restoreCamera();

@@ -154,7 +154,7 @@ class $modify(EssentialsEditorUI, EditorUI) {
     void onPlayback(CCObject* sender) {
         auto preview = sylen::TriggerPreview::get();
         if (m_fields->m_loadingPreview) return;
-        if (!preview || m_playbackActive || !sylen::TriggerPreview::enabled()) {
+        if (!preview || m_playbackActive || !sylen::TriggerPreview::enabled() || preview->hasFailed()) {
             // Stopping the music, or playing it without a preview
             if (preview) preview->stop();
             EditorUI::onPlayback(sender);
@@ -179,13 +179,15 @@ class $modify(EssentialsEditorUI, EditorUI) {
             CallFuncExt::create([this] {
                 m_fields->m_loadingPreview = false;
                 auto preview = sylen::TriggerPreview::get();
-                if (!preview || m_playbackActive) return;
+                // A playtest could have started in the meantime
+                if (!preview || m_playbackActive || m_editorLayer->m_playbackMode != PlaybackMode::Not) return;
                 bool loaded = preview->load();
                 if (!loaded) {
                     Notification::create("Trigger preview couldn't load this level", NotificationIcon::Error)->show();
                 }
+                // Comes back through the code above, which starts the preview too
                 EditorUI::onPlayback(nullptr);
-                if (loaded && m_playbackActive) preview->start();
+                if (loaded && m_playbackActive && !preview->isRunning()) preview->start();
             }),
             nullptr
         ));

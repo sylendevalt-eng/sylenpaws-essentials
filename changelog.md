@@ -1,3 +1,9 @@
+# v0.2.6
+- The song now waits while the preview gets ready, instead of running ahead
+- Time Warp triggers no longer change the speed of the editor during a preview
+- Starting a preview no longer turns off reverb or stops sound effects
+- Music still plays if the preview cannot load a level
+
 # v0.2.5
 - Objects that pulse to the music now pulse in the preview
 - Background, ground and middleground now follow their triggers, with camera effects on or off

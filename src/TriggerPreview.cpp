@@ -28,6 +28,7 @@ namespace sylen {
             float m_pulse1 = m_audio->m_pulse1;
             float m_pulse2 = m_audio->m_pulse2;
             float m_pulse3 = m_audio->m_pulse3;
+            bool m_visualizer = m_audio->m_showAudioVisualizer;
 
         public:
             Sandbox(PlayLayer* copy) {
@@ -46,10 +47,34 @@ namespace sylen {
                 m_audio->m_pulse1 = m_pulse1;
                 m_audio->m_pulse2 = m_pulse2;
                 m_audio->m_pulse3 = m_pulse3;
+                m_audio->m_showAudioVisualizer = m_visualizer;
                 s_depth--;
             }
             Sandbox(Sandbox const&) = delete;
             Sandbox& operator=(Sandbox const&) = delete;
+        };
+
+        // Getting to a spot late in a big level takes seconds, and the song would play
+        // on meanwhile. The preview would then be behind and have to start over.
+        class HoldSound {
+            std::vector<FMOD::ChannelGroup*> m_held;
+        public:
+            HoldSound() {
+                auto audio = FMODAudioEngine::get();
+                for (auto group : {audio->m_backgroundMusicChannel, audio->m_globalChannel}) {
+                    bool paused = true;
+                    if (!group || group->getPaused(&paused) != FMOD_OK || paused) continue;
+                    if (group->setPaused(true) == FMOD_OK) m_held.push_back(group);
+                }
+                if (!m_held.empty() && audio->m_system) audio->m_system->update();
+            }
+            ~HoldSound() {
+                if (m_held.empty()) return;
+                for (auto group : m_held) group->setPaused(false);
+                if (auto system = FMODAudioEngine::get()->m_system) system->update();
+            }
+            HoldSound(HoldSound const&) = delete;
+            HoldSound& operator=(HoldSound const&) = delete;
         };
 
         // Opening or closing a level also changes the mouse cursor and keyboard.
@@ -210,6 +235,7 @@ namespace sylen {
         auto pos = m_editor->m_drawGridLayer->posForTime(static_cast<float>(time));
         if (!std::isfinite(pos.x) || !std::isfinite(pos.y)) return false;
 
+        HoldSound hold;
         Sandbox sandbox(m_copy);
         this->restoreCamera();
 
@@ -755,6 +781,11 @@ class $modify(PreviewBaseLayer, GJBaseGameLayer) {
         GJBaseGameLayer::triggerShaderCommand(object);
     }
 
+    // This changes the speed of the whole game, not just of this level
+    void applyTimeWarp(float timeWarp) {
+        if (!TriggerPreview::insideCopy()) GJBaseGameLayer::applyTimeWarp(timeWarp);
+    }
+
     // The editor already plays the song and sound effects
     void activateSongTrigger(SongTriggerGameObject* object) {
         if (!TriggerPreview::insideCopy()) GJBaseGameLayer::activateSongTrigger(object);
@@ -865,6 +896,18 @@ class $modify(PreviewAudio, FMODAudioEngine) {
     }
     void stopAllMusic(bool clear) {
         if (!TriggerPreview::insideCopy()) FMODAudioEngine::stopAllMusic(clear);
+    }
+    // Resetting a level turns reverb off, and can pause or stop single sounds. Those
+    // belong to the editor, so the copy never gets to them.
+    void updateReverb(FMODReverbPreset preset, bool force) {
+        if (!TriggerPreview::insideCopy()) FMODAudioEngine::updateReverb(preset, force);
+    }
+    FMOD::Channel* channelForChannelID(int id) {
+        if (TriggerPreview::insideCopy()) return nullptr;
+        return FMODAudioEngine::channelForChannelID(id);
+    }
+    void stopChannel(FMOD::Channel* channel, bool loop, float delay) {
+        if (!TriggerPreview::insideCopy()) FMODAudioEngine::stopChannel(channel, loop, delay);
     }
     int playEffect(std::string path, float speed, float unknown, float volume) {
         if (TriggerPreview::insideCopy()) return 0;

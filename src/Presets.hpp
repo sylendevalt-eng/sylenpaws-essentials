@@ -10,6 +10,7 @@ namespace sylen {
     enum class Kind { Flash, Shake, Zoom, Pulse, Glitch, Fade, Move, Other };
 
     cocos2d::ccColor3B kindColor(Kind kind);
+    char const* kindIcon(Kind kind); // the game's own trigger icon
     Kind kindForObject(int objectID);
 
     // One trigger in an effect. Times are in beats from the start of the effect.

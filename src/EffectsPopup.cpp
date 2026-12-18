@@ -9,19 +9,34 @@ using namespace geode::prelude;
 namespace sylen {
     namespace {
         // Everything is measured from the bottom left of the window
-        constexpr float W = 440.f, H = 286.f, EDGE = 12.f;
+        constexpr float W = 440.f, H = 286.f, EDGE = 14.f;
 
-        constexpr float LINE_X = EDGE, LINE_Y = 178.f, LINE_W = W - EDGE * 2, LINE_H = 68.f;
-        constexpr float PARAM_TOP = 152.f, PARAM_ROW = 21.f;
-        constexpr float PAD_Y = 12.f, PAD_H = 27.f, PAD_GAP = 4.f, PAD_W = 72.f;
-        constexpr int COLUMNS = 4, PER_PAGE = COLUMNS * 2;
+        constexpr float LINE_X = 40.f, LINE_Y = 180.f, LINE_W = 382.f, LINE_H = 66.f;
+        constexpr float PARAM_TOP = 151.f, PARAM_ROW = 20.f, PARAM_X = 22.f, PARAM_COLUMN = 204.f;
+        constexpr float PAD_Y = 52.f, PAD_SIZE = 36.f, PAD_STEP = 39.5f;
+        constexpr int PER_PAGE = 8;
 
-        constexpr ccColor3B INK {20, 22, 28};
-        constexpr ccColor3B SLOT {38, 41, 51};
-        constexpr ccColor3B BONE {236, 231, 218};
-        constexpr ccColor3B MUTED {146, 150, 162};
-        constexpr ccColor3B GO {246, 200, 66};
-        constexpr ccColor3B DANGER {214, 84, 78};
+        constexpr ccColor3B WHITE {255, 255, 255};
+        constexpr ccColor3B PICKED {90, 255, 255};
+        constexpr ccColor3B BROWN {130, 64, 33}; // the darker brown the game uses inside its windows
+
+        // A stretched game texture. Small boxes are drawn smaller so the corners stay neat.
+        NineSlice* box(CCNode* parent, char const* sprite, CCRect area, ccColor3B color, GLubyte opacity, float scale = 1.f) {
+            auto node = NineSlice::create(sprite);
+            node->setScale(scale);
+            node->setContentSize(area.size / scale);
+            node->setPosition({area.getMidX(), area.getMidY()});
+            node->setColor(color);
+            node->setOpacity(opacity);
+            parent->addChild(node);
+            return node;
+        }
+
+        CCSprite* icon(char const* frame, float size) {
+            auto sprite = CCSprite::createWithSpriteFrameName(frame);
+            limitNodeSize(sprite, {size, size}, 1.f, .05f);
+            return sprite;
+        }
 
         ccColor4F fill(ccColor3B c, float a = 1.f) {
             return {c.r / 255.f, c.g / 255.f, c.b / 255.f, a};
@@ -71,11 +86,10 @@ namespace sylen {
         geode::Function<void(std::string)> m_done;
 
         bool init(std::string const& title, std::string const& start, geode::Function<void(std::string)> done) {
-            if (!Popup::init(260.f, 118.f, "square02b_001.png")) return false;
-            m_bgSprite->setColor(INK);
+            if (!Popup::init(260.f, 118.f)) return false;
             m_done = std::move(done);
 
-            label(m_mainLayer, title, "bigFont.fnt", {130.f, 96.f}, .45f, BONE, {.5f, .5f}, 210.f);
+            label(m_mainLayer, title, "goldFont.fnt", {130.f, 96.f}, .7f, WHITE, {.5f, .5f}, 210.f);
 
             m_input = TextInput::create(220.f, "Preset name", "bigFont.fnt");
             m_input->setCommonFilter(CommonFilter::Any);
@@ -84,7 +98,7 @@ namespace sylen {
             m_input->setPosition({130.f, 64.f});
             m_mainLayer->addChild(m_input, 3);
 
-            auto spr = ButtonSprite::create("Save", "bigFont.fnt", "GJ_button_01.png", .8f);
+            auto spr = ButtonSprite::create("Save", "goldFont.fnt", "GJ_button_01.png", .8f);
             spr->setScale(.7f);
             auto btn = CCMenuItemExt::createSpriteExtra(spr, [this](auto) { this->finish(); });
             btn->setPosition({130.f, 26.f});
@@ -126,11 +140,12 @@ namespace sylen {
     }
 
     bool EffectsPopup::init(EditorUI* editor) {
-        if (!Popup::init(W, H, "square02b_001.png")) return false;
+        if (!Popup::init(W, H)) return false;
         this->setID("effects-popup"_spr);
         m_editor = editor;
-        m_bgSprite->setColor(INK);
-        m_bgSprite->setOpacity(248);
+
+        box(m_mainLayer, "square02b_small.png", {EDGE, LINE_Y, W - EDGE * 2, LINE_H}, {0, 0, 0}, 120, .5f);
+        box(m_mainLayer, "square02b_001.png", {EDGE, 80.f, W - EDGE * 2, 82.f}, BROWN, 255);
 
         m_mine = loadUserPresets();
 
@@ -144,8 +159,8 @@ namespace sylen {
         m_timing.snap = mod->getSavedValue<bool>("snap", true);
 
         // Top: what's selected on the left, the song's timing on the right
-        m_name = label(m_mainLayer, "", "bigFont.fnt", {30.f, H - 15.f}, .5f, BONE);
-        m_hint = label(m_mainLayer, "", "chatFont.fnt", {EDGE, LINE_Y - 11.f}, .55f, MUTED);
+        m_name = label(m_mainLayer, "", "goldFont.fnt", {28.f, H - 20.f}, .6f, WHITE);
+        m_hint = label(m_mainLayer, "", "chatFont.fnt", {W / 2.f, 171.f}, .65f, WHITE, {.5f, .5f});
 
         auto timingInput = [&](char const* text, float right, float width, float value, int decimals, auto changed) {
             auto input = TextInput::create(width / .6f, "0", "bigFont.fnt");
@@ -153,7 +168,7 @@ namespace sylen {
             input->setCommonFilter(CommonFilter::Float);
             input->setMaxCharCount(8);
             input->setString(fmt::format("{:.{}f}", value, value == std::round(value) ? 0 : decimals));
-            input->setPosition({right - width / 2.f, H - 16.f});
+            input->setPosition({right - width / 2.f, H - 20.f});
             input->setCallback([this, changed](std::string const& str) {
                 if (auto num = numFromString<float>(str)) {
                     changed(num.unwrap());
@@ -162,10 +177,10 @@ namespace sylen {
                 }
             });
             m_mainLayer->addChild(input, 3);
-            label(m_mainLayer, text, "bigFont.fnt", {right - width - 4.f, H - 16.f}, .27f, MUTED, {1.f, .5f});
+            label(m_mainLayer, text, "bigFont.fnt", {right - width - 4.f, H - 20.f}, .35f, WHITE, {1.f, .5f}, 92.f);
         };
-        timingInput("BPM", 270.f, 44.f, m_timing.bpm, 2, [this](float v) { m_timing.bpm = std::clamp(v, 0.f, 999.f); });
-        timingInput("1st beat (sec)", W - EDGE, 44.f, m_timing.firstBeat, 3, [this](float v) { m_timing.firstBeat = v; });
+        timingInput("BPM", 275.f, 46.f, m_timing.bpm, 2, [this](float v) { m_timing.bpm = std::clamp(v, 0.f, 999.f); });
+        timingInput("1st beat (sec)", W - EDGE, 46.f, m_timing.firstBeat, 3, [this](float v) { m_timing.firstBeat = v; });
 
         m_timeline = CCDrawNode::create();
         m_mainLayer->addChild(m_timeline, 1);
@@ -181,35 +196,40 @@ namespace sylen {
             Mod::get()->setSavedValue("snap", m_timing.snap);
         });
         snap->toggle(m_timing.snap);
-        snap->setPosition({350.f, 62.f});
+        snap->setPosition({350.f, 65.f});
         menu->addChild(snap);
-        label(m_mainLayer, "Snap to beat", "bigFont.fnt", {362.f, 62.f}, .3f, BONE, {0.f, .5f}, 66.f);
+        label(m_mainLayer, "Snap to beat", "bigFont.fnt", {361.f, 65.f}, .33f, WHITE, {0.f, .5f}, 64.f);
 
-        textButton(m_mainLayer, "Place", {340.f, PAD_Y, W - EDGE - 340.f, 36.f}, GO, INK, [this] { this->place(); });
+        auto placeFace = ButtonSprite::create("Place", 70, true, "goldFont.fnt", "GJ_button_01.png", 36.f, 1.f);
+        limitNodeSize(placeFace, {84.f, 38.f}, 1.f, .1f);
+        addButton(m_mainLayer, placeFace, {384.f, 35.f}, [this] { this->place(); });
 
         int last = mod->getSavedValue<int>("last-preset", 0);
         this->select(last >= 0 && last < padCount() ? last : 0);
         return true;
     }
 
-    CCMenuItemSpriteExtra* EffectsPopup::textButton(
-        CCNode* parent, char const* text, CCRect box, ccColor3B color, ccColor3B ink, geode::Function<void()> callback
+    CCMenuItemSpriteExtra* EffectsPopup::addButton(
+        CCNode* parent, CCNode* face, CCPoint center, geode::Function<void()> callback
     ) {
-        auto face = CCNode::create();
-        face->setContentSize(box.size);
-        face->setAnchorPoint({.5f, .5f});
-        auto back = CCLayerColor::create({color.r, color.g, color.b, 255}, box.size.width, box.size.height);
-        back->setPosition({0.f, 0.f});
-        face->addChild(back);
-        label(
-            face, text, "bigFont.fnt", {box.size.width / 2.f, box.size.height / 2.f + .5f},
-            box.size.height > 30.f ? .62f : box.size.height > 20.f ? .34f : .28f, ink, {.5f, .5f}, box.size.width - 8.f
-        );
         auto item = CCMenuItemExt::createSpriteExtra(face, [cb = std::move(callback)](auto) mutable { cb(); });
-        item->m_scaleMultiplier = 1.06f;
-        item->setPosition({box.getMidX(), box.getMidY()});
+        item->setPosition(center);
         menuIn(parent)->addChild(item);
         return item;
+    }
+
+    CCMenuItemSpriteExtra* EffectsPopup::textButton(
+        CCNode* parent, char const* text, CCRect area, char const* sprite, geode::Function<void()> callback
+    ) {
+        auto face = CCNode::create();
+        face->setContentSize(area.size);
+        face->setAnchorPoint({.5f, .5f});
+        box(face, sprite, {0.f, 0.f, area.size.width, area.size.height}, WHITE, 255, .5f);
+        label(
+            face, text, "bigFont.fnt", {area.size.width / 2.f, area.size.height / 2.f + 1.f},
+            .35f, WHITE, {.5f, .5f}, area.size.width - 9.f
+        );
+        return addButton(parent, face, {area.getMidX(), area.getMidY()}, std::move(callback));
     }
 
     int EffectsPopup::padCount() const {
@@ -264,9 +284,9 @@ namespace sylen {
         }
 
         m_name->setString(name.c_str());
-        m_name->limitLabelWidth(170.f, .5f, .1f);
+        m_name->limitLabelWidth(150.f, .6f, .1f);
         m_hint->setString(hint.c_str());
-        m_hint->limitLabelWidth(W - EDGE * 2, .55f, .1f);
+        m_hint->limitLabelWidth(W - EDGE * 2, .65f, .1f);
 
         rebuildPads();
         rebuildParams();
@@ -281,16 +301,35 @@ namespace sylen {
         int pages = (total + PER_PAGE - 1) / PER_PAGE;
         m_page = std::clamp(m_page, 0, pages - 1);
 
+        // Laid out like the editor's own object buttons, with the name underneath
+        auto pad = [this](int slot, std::string name, char const* sprite, CCSprite* picture, ccColor3B ink, geode::Function<void()> callback) {
+            float x = EDGE + PAD_SIZE / 2.f + slot * PAD_STEP;
+            auto face = CCNode::create();
+            face->setContentSize({PAD_SIZE, PAD_SIZE});
+            face->setAnchorPoint({.5f, .5f});
+            box(face, sprite, {0.f, 0.f, PAD_SIZE, PAD_SIZE}, WHITE, 255, .9f);
+            picture->setPosition({PAD_SIZE / 2.f, PAD_SIZE / 2.f + .5f});
+            face->addChild(picture, 2);
+            addButton(m_padArea, face, {x, PAD_Y}, std::move(callback));
+
+            // Two words go on two lines, so they stay readable
+            auto space = name.find(' ');
+            float top = PAD_Y - PAD_SIZE / 2.f - 6.f;
+            if (space == std::string::npos) {
+                label(m_padArea, name, "bigFont.fnt", {x, top - 3.f}, .3f, ink, {.5f, .5f}, PAD_STEP - 2.f);
+            }
+            else {
+                label(m_padArea, name.substr(0, space), "bigFont.fnt", {x, top}, .3f, ink, {.5f, .5f}, PAD_STEP - 2.f);
+                label(m_padArea, name.substr(space + 1), "bigFont.fnt", {x, top - 9.f}, .3f, ink, {.5f, .5f}, PAD_STEP - 2.f);
+            }
+        };
+
         for (int slot = 0; slot < PER_PAGE; slot++) {
             int index = m_page * PER_PAGE + slot;
             if (index >= total) break;
-            CCRect box {
-                EDGE + (slot % COLUMNS) * (PAD_W + PAD_GAP),
-                PAD_Y + (1 - slot / COLUMNS) * (PAD_H + PAD_GAP), PAD_W, PAD_H
-            };
 
             if (index == total - 1) {
-                textButton(m_padArea, "+ Save selected", box, {28, 30, 38}, MUTED, [this] { this->saveSelection(); });
+                pad(slot, "Save new", "GJ_button_05.png", icon("GJ_plus3Btn_001.png", 14.f), WHITE, [this] { this->saveSelection(); });
                 continue;
             }
 
@@ -300,17 +339,23 @@ namespace sylen {
                 auto const& preset = m_mine[index - builtIns().size()];
                 auto base = findBuiltIn(preset.base);
                 kind = base ? base->kind : Kind::Other;
-                if (!base && !preset.objects.empty()) kind = kindForObject(preset.objects.front().objectID);
+                if (!base) {
+                    for (auto const& obj : preset.objects) {
+                        if (!obj.trigger) continue;
+                        kind = kindForObject(obj.objectID);
+                        break;
+                    }
+                }
                 name = preset.name;
             }
             else {
                 kind = builtIns()[index].kind;
                 name = builtIns()[index].name;
             }
-            auto color = kindColor(kind);
             bool active = index == m_selected;
-            auto item = textButton(
-                m_padArea, name.c_str(), box, active ? color : SLOT, active ? INK : BONE,
+            pad(
+                slot, name, active ? "GJ_button_02.png" : "GJ_button_04.png", icon(kindIcon(kind), 25.f),
+                active ? PICKED : WHITE,
                 [this, index] {
                     // Wait a moment: this button is about to be replaced
                     Loader::get()->queueInMainThread([self = Ref(this), index] {
@@ -318,11 +363,6 @@ namespace sylen {
                     });
                 }
             );
-            if (!active) {
-                // A strip in the effect's colour, like a lit edge on a drum pad
-                auto strip = CCLayerColor::create({color.r, color.g, color.b, 255}, PAD_W, 2.5f);
-                item->getNormalImage()->addChild(strip, 3);
-            }
         }
 
         if (pages > 1) {
@@ -333,9 +373,11 @@ namespace sylen {
                     self->rebuildPads();
                 });
             };
-            float x = EDGE + COLUMNS * (PAD_W + PAD_GAP);
-            textButton(m_padArea, ">", {x, PAD_Y + PAD_H + PAD_GAP, 16.f, PAD_H}, SLOT, BONE, [turn] { turn(1); });
-            textButton(m_padArea, "<", {x, PAD_Y, 16.f, PAD_H}, SLOT, BONE, [turn] { turn(-1); });
+            float x = EDGE + PER_PAGE * PAD_STEP + 5.f;
+            auto next = icon("GJ_arrow_03_001.png", 15.f);
+            next->setFlipX(true);
+            addButton(m_padArea, next, {x, PAD_Y + 9.f}, [turn] { turn(1); });
+            addButton(m_padArea, icon("GJ_arrow_03_001.png", 15.f), {x, PAD_Y - 9.f}, [turn] { turn(-1); });
         }
     }
 
@@ -347,21 +389,21 @@ namespace sylen {
         // Two columns, three rows
         for (size_t i = 0; i < list.size(); i++) {
             auto const& param = list[i];
-            float x = EDGE + (i % 2) * 212.f;
-            float y = PARAM_TOP - 4.f - (i / 2) * PARAM_ROW;
+            float x = PARAM_X + (i % 2) * PARAM_COLUMN;
+            float y = PARAM_TOP - (i / 2) * PARAM_ROW;
             std::string id = param.id;
-            label(m_paramArea, param.name, "bigFont.fnt", {x, y}, .29f, BONE, {0.f, .5f}, 76.f);
+            label(m_paramArea, param.name, "bigFont.fnt", {x, y}, .33f, WHITE, {0.f, .5f}, 76.f);
 
             if (param.type == ParamType::Number || param.type == ParamType::Whole) {
                 bool isWhole = param.type == ParamType::Whole;
-                auto input = TextInput::create(40.f / .55f, "0", "bigFont.fnt");
-                input->setScale(.55f);
+                auto input = TextInput::create(36.f / .5f, "0", "bigFont.fnt");
+                input->setScale(.5f);
                 input->setMaxCharCount(7);
-                input->setPosition({x + 182.f, y});
+                input->setPosition({x + 178.f, y});
                 m_paramArea->addChild(input, 3);
 
                 auto slider = SliderNode::create([](SliderNode*, float) {});
-                slider->setContentSize({76.f, 9.f});
+                slider->setContentSize({76.f, 8.f});
                 slider->setAnchorPoint({0.f, .5f});
                 slider->setPosition({x + 80.f, y});
                 slider->setMin(param.min);
@@ -401,20 +443,19 @@ namespace sylen {
                     });
                     popup->show();
                 });
-                button->setPosition({x + 90.f, y});
+                button->setPosition({x + 88.f, y});
                 menu->addChild(button);
             }
         }
 
         // Small actions under the settings
-        float y = PARAM_TOP - 4.f - 3 * PARAM_ROW - 1.f;
         if (isMine(m_selected)) {
-            textButton(m_paramArea, "Rename", {EDGE, y - 7.f, 60.f, 14.f}, SLOT, BONE, [this] { this->renameMine(); });
-            textButton(m_paramArea, "Delete", {EDGE + 64.f, y - 7.f, 60.f, 14.f}, DANGER, BONE, [this] { this->deleteMine(); });
+            textButton(m_paramArea, "Rename", {PARAM_X, 84.f, 62.f, 16.f}, "GJ_button_04.png", [this] { this->renameMine(); });
+            textButton(m_paramArea, "Delete", {PARAM_X + 66.f, 84.f, 62.f, 16.f}, "GJ_button_06.png", [this] { this->deleteMine(); });
         }
         else {
-            textButton(m_paramArea, "Save as my preset", {EDGE, y - 7.f, 100.f, 14.f}, SLOT, BONE, [this] { this->saveTweaked(); });
-            textButton(m_paramArea, "Reset", {EDGE + 104.f, y - 7.f, 46.f, 14.f}, SLOT, BONE, [this] {
+            textButton(m_paramArea, "Save as my preset", {PARAM_X, 84.f, 104.f, 16.f}, "GJ_button_04.png", [this] { this->saveTweaked(); });
+            textButton(m_paramArea, "Reset", {PARAM_X + 108.f, 84.f, 50.f, 16.f}, "GJ_button_04.png", [this] {
                 Loader::get()->queueInMainThread([self = Ref(this)] {
                     if (!self->getParent()) return;
                     self->m_values = defaultsFor(self->params());
@@ -429,7 +470,6 @@ namespace sylen {
     void EffectsPopup::redrawTimeline() {
         m_timeline->clear();
         m_timelineText->removeAllChildren();
-        rect(m_timeline, LINE_X, LINE_Y, LINE_W, LINE_H, fill({12, 13, 17}));
 
         struct Block { Kind kind; float beat; float length; ccColor3B color; bool early; };
         std::vector<Block> blocks;
@@ -463,15 +503,15 @@ namespace sylen {
         for (int i = 0; i < beats; i += every) {
             float x = LINE_X + i * perBeat;
             bool bar = i % 4 == 0;
-            rect(m_timeline, x, LINE_Y, bar ? 1.f : .5f, LINE_H, fill(bar ? ccColor3B{74, 79, 95} : ccColor3B{42, 45, 56}));
-            label(m_timelineText, std::to_string(i + 1), "bigFont.fnt", {x + 3.f, LINE_Y + LINE_H - 6.f}, .22f, MUTED);
+            rect(m_timeline, x, LINE_Y + 2.f, bar ? 1.f : .5f, LINE_H - 4.f, fill(WHITE, bar ? .45f : .18f));
+            label(m_timelineText, std::to_string(i + 1), "bigFont.fnt", {x + 3.f, LINE_Y + LINE_H - 7.f}, .25f, WHITE);
         }
 
         std::vector<Kind> rows;
         for (auto const& block : blocks) {
             if (std::ranges::find(rows, block.kind) == rows.end()) rows.push_back(block.kind);
         }
-        float rowH = std::min(16.f, (LINE_H - 14.f) / std::max<size_t>(rows.size(), 1));
+        float rowH = std::min(17.f, (LINE_H - 15.f) / std::max<size_t>(rows.size(), 1));
         for (auto const& block : blocks) {
             if (block.early) continue;
             auto row = std::ranges::find(rows, block.kind) - rows.begin();
@@ -479,19 +519,13 @@ namespace sylen {
             float w = std::clamp(block.length * perBeat, 2.f, std::max(2.f, LINE_X + LINE_W - x));
             float y = LINE_Y + LINE_H - 13.f - (row + 1) * rowH;
             // Bright where it hits, dimmer while it fades
-            rect(m_timeline, x, y + 1.f, w, rowH - 2.f, fill(block.color, .45f));
-            rect(m_timeline, x, y + 1.f, 2.f, rowH - 2.f, fill(block.color));
+            rect(m_timeline, x, y + 1.5f, w, rowH - 3.f, fill(block.color, .5f));
+            rect(m_timeline, x, y + 1.5f, 2.f, rowH - 3.f, fill(block.color));
         }
         for (size_t i = 0; i < rows.size(); i++) {
-            static std::map<Kind, char const*> const names {
-                {Kind::Flash, "Screen color"}, {Kind::Shake, "Shake"}, {Kind::Zoom, "Zoom"}, {Kind::Pulse, "Pulse"},
-                {Kind::Glitch, "Glitch"}, {Kind::Fade, "Fade"}, {Kind::Move, "Move"}, {Kind::Other, "Other"},
-            };
-            label(
-                m_timelineText, names.at(rows[i]), "bigFont.fnt",
-                {LINE_X + LINE_W - 4.f, LINE_Y + LINE_H - 13.f - (i + .5f) * rowH},
-                std::min(.24f, rowH / 40.f), kindColor(rows[i]), {1.f, .5f}
-            );
+            auto picture = icon(kindIcon(rows[i]), rowH - 1.f);
+            picture->setPosition({27.f, LINE_Y + LINE_H - 13.f - (i + .5f) * rowH});
+            m_timelineText->addChild(picture);
         }
     }
 

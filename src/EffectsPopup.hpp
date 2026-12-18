@@ -41,9 +41,12 @@ namespace sylen {
         void deleteMine();
         void askName(std::string title, std::string start, geode::Function<void(std::string)> done);
 
+        CCMenuItemSpriteExtra* addButton(
+            cocos2d::CCNode* parent, cocos2d::CCNode* face, cocos2d::CCPoint center, geode::Function<void()> callback
+        );
         CCMenuItemSpriteExtra* textButton(
-            cocos2d::CCNode* parent, char const* text, cocos2d::CCRect rect,
-            cocos2d::ccColor3B fill, cocos2d::ccColor3B ink, geode::Function<void()> callback
+            cocos2d::CCNode* parent, char const* text, cocos2d::CCRect box,
+            char const* sprite, geode::Function<void()> callback
         );
 
     public:

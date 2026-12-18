@@ -48,13 +48,13 @@ namespace sylen {
             LevelEditorLayer* layer;
             bool exact;
 
-            Timeline(LevelEditorLayer* layer, CCPoint near) : layer(layer) {
+            Timeline(LevelEditorLayer* layer, CCPoint around) : layer(layer) {
                 // Platformer levels have no fixed scroll speed. Also check that the
                 // game's own maths agrees with itself before trusting it.
                 exact = !layer->m_levelSettings->m_platformerMode;
                 if (exact) {
-                    float back = xAt(timeAt(near.x, near.y));
-                    exact = std::isfinite(back) && std::abs(back - near.x) < 30.f;
+                    float back = xAt(timeAt(around.x, around.y));
+                    exact = std::isfinite(back) && std::abs(back - around.x) < 30.f;
                 }
             }
 

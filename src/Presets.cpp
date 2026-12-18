@@ -192,16 +192,30 @@ namespace sylen {
         }
     }
 
+    // Same colours as the trigger icons, where they have one
     ccColor3B kindColor(Kind kind) {
         switch (kind) {
-            case Kind::Flash:  return {244, 238, 222};
-            case Kind::Shake:  return {240, 122, 72};
-            case Kind::Zoom:   return {104, 190, 240};
-            case Kind::Pulse:  return {246, 200, 66};
-            case Kind::Glitch: return {232, 92, 160};
-            case Kind::Fade:   return {126, 208, 138};
-            case Kind::Move:   return {172, 146, 236};
-            default:           return {150, 156, 168};
+            case Kind::Flash:  return {235, 235, 235};
+            case Kind::Shake:  return {255, 140, 60};
+            case Kind::Zoom:   return {128, 128, 255};
+            case Kind::Pulse:  return {255, 255, 0};
+            case Kind::Glitch: return {170, 170, 170};
+            case Kind::Fade:   return {0, 255, 255};
+            case Kind::Move:   return {255, 0, 255};
+            default:           return {36, 208, 130};
+        }
+    }
+
+    char const* kindIcon(Kind kind) {
+        switch (kind) {
+            case Kind::Flash:  return "edit_eSh_EditColorBtn_001.png";
+            case Kind::Shake:  return "edit_eShakeBtn_001.png";
+            case Kind::Zoom:   return "edit_eZoomBtn_001.png";
+            case Kind::Pulse:  return "edit_ePulseBtn_001.png";
+            case Kind::Glitch: return "edit_eSh_GlitchBtn_001.png";
+            case Kind::Fade:   return "edit_eAlphaBtn_001.png";
+            case Kind::Move:   return "edit_eMoveComBtn_001.png";
+            default:           return "edit_eSpawnBtn_001.png";
         }
     }
 

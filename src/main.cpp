@@ -19,24 +19,18 @@ class $modify(EssentialsEditorUI, EditorUI) {
     bool init(LevelEditorLayer* layer) {
         if (!EditorUI::init(layer)) return false;
 
-        // The icon is an effect on a timeline: three bars starting on different beats
         auto face = CCNode::create();
         face->setContentSize({30.f, 30.f});
         face->setAnchorPoint({.5f, .5f});
-        if (auto back = CCSprite::create("GJ_button_04.png")) {
+        if (auto back = CCSprite::create("GJ_button_01.png")) {
             back->setScale(30.f / back->getContentWidth());
             back->setPosition({15.f, 15.f});
             face->addChild(back);
         }
-        auto bar = [&](float x, float y, float w, sylen::Kind kind) {
-            auto c = sylen::kindColor(kind);
-            auto shape = CCLayerColor::create({c.r, c.g, c.b, 255}, w, 4.f);
-            shape->setPosition({x, y});
-            face->addChild(shape, 2);
-        };
-        bar(6.f, 19.f, 12.f, sylen::Kind::Shake);
-        bar(10.f, 13.f, 14.f, sylen::Kind::Zoom);
-        bar(6.f, 7.f, 8.f, sylen::Kind::Pulse);
+        auto picture = CCSprite::createWithSpriteFrameName(sylen::kindIcon(sylen::Kind::Shake));
+        limitNodeSize(picture, {22.f, 22.f}, 1.f, .1f);
+        picture->setPosition({15.f, 15.5f});
+        face->addChild(picture, 2);
 
         auto button = CCMenuItemExt::createSpriteExtra(face, [this](auto) {
             if (auto popup = sylen::EffectsPopup::create(this)) popup->show();

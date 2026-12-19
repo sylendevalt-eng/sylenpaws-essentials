@@ -2,7 +2,10 @@
 #include "LevelMap.hpp"
 
 #include <algorithm>
+#include <map>
 #include <optional>
+#include <random>
+#include <set>
 
 using namespace geode::prelude;
 

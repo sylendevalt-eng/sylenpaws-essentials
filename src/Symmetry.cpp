@@ -4,6 +4,9 @@
 #include "Placer.hpp"
 #include "Structures.hpp"
 
+#include <cmath>
+#include <algorithm>
+
 using namespace geode::prelude;
 
 namespace sylen {

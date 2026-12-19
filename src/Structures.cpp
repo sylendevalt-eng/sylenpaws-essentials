@@ -4,6 +4,8 @@
 #include "Placer.hpp"
 
 #include <algorithm>
+#include <array>
+#include <random>
 #include <unordered_set>
 
 using namespace geode::prelude;

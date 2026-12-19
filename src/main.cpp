@@ -17,6 +17,7 @@ class $modify(EssentialsEditorUI, EditorUI) {
         Ref<CCMenuItemToggler> m_previewButton;
         Ref<CCMenuItemToggler> m_cameraButton;
         bool m_loadingPreview = false;
+        bool m_freshCopy = false;
     };
 
     static void onModify(auto& self) {
@@ -208,9 +209,16 @@ class $modify(EssentialsEditorUI, EditorUI) {
     void previewSettingChanged() {
         this->updatePreviewButtons();
         auto preview = sylen::TriggerPreview::get();
-        if (!preview || !preview->isRunning()) return;
-        if (sylen::TriggerPreview::enabled()) preview->start(); // apply the camera switch right away
-        else preview->stop();
+        if (!preview) return;
+        if (!sylen::TriggerPreview::enabled()) {
+            preview->stop();
+            preview->tryAgain(); // off and on again is a new chance after a problem
+        }
+        else if (preview->isRunning()) preview->start(); // apply the camera switch right away
+        else if (m_playbackActive && !m_fields->m_loadingPreview && !m_editorLayer->m_levelSettings->m_platformerMode) {
+            // Turned on while the music is already playing
+            this->loadPreview(false);
+        }
     }
 
     void onPlayback(CCObject* sender) {
@@ -219,6 +227,9 @@ class $modify(EssentialsEditorUI, EditorUI) {
         if (!preview || m_playbackActive || !sylen::TriggerPreview::enabled() || preview->hasFailed()) {
             // Stopping the music, or playing it without a preview
             if (preview) preview->stop();
+            if (preview && !m_playbackActive && sylen::TriggerPreview::enabled() && preview->hasFailed()) {
+                Notification::create("No trigger preview: turn it off and on to try again", NotificationIcon::Warning)->show();
+            }
             EditorUI::onPlayback(sender);
             return;
         }
@@ -227,28 +238,37 @@ class $modify(EssentialsEditorUI, EditorUI) {
             EditorUI::onPlayback(sender);
             return;
         }
-        if (!preview->needsLoading()) {
+        // Right after loading it's never outdated, so it can't load over and over
+        if (std::exchange(m_fields->m_freshCopy, false) || !preview->needsLoading()) {
             EditorUI::onPlayback(sender);
             if (m_playbackActive) preview->start();
             return;
         }
 
-        // Show the message first, then load, then start the music
+        this->loadPreview(true);
+    }
+
+    // Shows the message first, then loads, then starts
+    void loadPreview(bool startMusic) {
         m_fields->m_loadingPreview = true;
         Notification::create("Loading trigger preview", NotificationIcon::Loading, .5f)->show();
         this->runAction(CCSequence::create(
             CCDelayTime::create(.15f),
-            CallFuncExt::create([this] {
+            CallFuncExt::create([this, startMusic] {
                 m_fields->m_loadingPreview = false;
                 auto preview = sylen::TriggerPreview::get();
-                // A playtest could have started in the meantime
-                if (!preview || m_playbackActive || m_editorLayer->m_playbackMode != PlaybackMode::Not) return;
-                bool loaded = preview->load();
+                // A playtest could have started in the meantime, or the music stopped
+                if (!preview || m_playbackActive == startMusic || m_editorLayer->m_playbackMode != PlaybackMode::Not) return;
+                bool loaded = (!startMusic && !preview->needsLoading()) || preview->load();
                 if (!loaded) {
                     Notification::create("Trigger preview couldn't load this level", NotificationIcon::Error)->show();
                 }
-                // Comes back through the code above, which starts the preview too
-                EditorUI::onPlayback(nullptr);
+                if (startMusic) {
+                    // Comes back through onPlayback, which starts the preview too
+                    m_fields->m_freshCopy = loaded;
+                    EditorUI::onPlayback(nullptr);
+                    m_fields->m_freshCopy = false;
+                }
                 if (loaded && m_playbackActive && !preview->isRunning()) preview->start();
             }),
             nullptr

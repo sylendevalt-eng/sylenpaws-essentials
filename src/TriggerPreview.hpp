@@ -1,5 +1,7 @@
 #pragma once
 
+#include "LevelPrint.hpp"
+
 #include <Geode/Geode.hpp>
 
 namespace sylen {
@@ -17,7 +19,7 @@ namespace sylen {
     protected:
         LevelEditorLayer* m_editor = nullptr;
         PlayLayer* m_copy = nullptr;
-        std::string m_copyOf;       // the level text the copy was made from
+        LevelPrint m_copyOf;        // the level the copy was made from
         bool m_running = false;
         bool m_failed = false;      // something went wrong, so stay off until reopened
         double m_time = 0.0;        // how far the copy has played, in level seconds
@@ -29,6 +31,7 @@ namespace sylen {
         int m_hiddenCount = 0;
         int m_blockedFrames = 0;
         int m_revived = 0;
+        float m_usualWork = 0.f; // ms a frame, smoothed
         bool m_layersAwake = false;
         bool m_listening = false;
         bool m_meterBefore = false;
@@ -75,6 +78,7 @@ namespace sylen {
         void dropCopy();
         bool isRunning() const { return m_running; }
         bool hasFailed() const { return m_failed; }
+        void tryAgain() { m_failed = false; }
         LevelEditorLayer* editor() const { return m_editor; }
 
         void restoreCamera();

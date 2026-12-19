@@ -1,3 +1,9 @@
+# v0.7.1
+- Fixed the trigger preview loading the level over and over without ever starting
+- The trigger preview does a lot less work in big levels, mostly with Area triggers
+- Turning the preview on while the music is already playing now works
+- The preview now says when it can't start, and turning it off and on tries again
+
 # v0.7.0
 - Cascade: cut the selected objects into pieces that fade, move, turn or grow one after the other
 - Structures can come in and go out again. Each has its own movement, timing and easing

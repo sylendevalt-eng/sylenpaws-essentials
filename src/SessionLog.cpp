@@ -203,7 +203,7 @@ namespace sylen {
         m_lastTrigger = {nullptr, -1};
         m_secondStart = std::chrono::steady_clock::now();
         m_secondFrames = m_secondSteps = 0;
-        m_secondWork = m_worstWork = 0.f;
+        m_secondWork = m_worstWork = m_secondStepWork = 0.f;
         m_worstBehind = 0.0;
 
         if (!m_earlier.empty()) {
@@ -249,12 +249,13 @@ namespace sylen {
         this->line(text);
     }
 
-    void SessionLog::frame(PlayLayer* copy, double time, double behind, int steps, float workMs) {
+    void SessionLog::frame(PlayLayer* copy, double time, double behind, int steps, float workMs, float stepMs) {
         if (!m_running) return;
         m_frame++;
         m_secondFrames++;
         m_secondSteps += steps;
         m_secondWork += workMs;
+        m_secondStepWork += stepMs;
         m_worstWork = std::max(m_worstWork, workMs);
         m_worstBehind = std::max(m_worstBehind, behind);
         auto pulse = FMODAudioEngine::get()->m_pulse1;
@@ -269,6 +270,8 @@ namespace sylen {
             auto object = copy->m_activeObjects[i];
             if (object && object->m_usesAudioScale && !object->m_hasNoAudioScale) m_pulsing++;
             if (!object || object->m_groupCount <= 0) continue;
+            // Following all of them is slow in big levels. One in eight is enough to notice a problem.
+            if (reinterpret_cast<uintptr_t>(object) / 64 % 8) continue;
             CCPoint position {static_cast<float>(object->m_positionX), static_cast<float>(object->m_positionY)};
             auto [it, isNew] = m_watched.try_emplace(object);
             auto& seen = it->second;
@@ -298,10 +301,11 @@ namespace sylen {
         double passed = std::chrono::duration<double>(now - m_secondStart).count();
         auto& state = copy->m_gameState;
         this->line(fmt::format(
-            "  {:8.3f}  -- {:.0f} fps, preview took {:.1f} ms a frame (worst {:.1f}), {} steps, worst gap to the song {:.0f} ms, "
+            "  {:8.3f}  -- {:.0f} fps, preview took {:.1f} ms a frame (worst {:.1f}, triggers {:.1f}), {} steps, worst gap to the song {:.0f} ms, "
             "{} objects on screen, {} area-moved, camera zoom {:.2f}, "
             "{} pulsing objects, music pulse {:.2f} to {:.2f}",
             time, m_secondFrames / std::max(passed, .001), m_secondWork / std::max(m_secondFrames, 1), m_worstWork,
+            m_secondStepWork / std::max(m_secondFrames, 1),
             m_secondSteps, m_worstBehind * 1000.0, copy->m_activeObjectsCount, copy->m_areaObjectsIndex, state.m_cameraZoom,
             m_pulsing, m_quietest, m_loudest
         ));
@@ -310,7 +314,7 @@ namespace sylen {
         if (m_file) m_file.flush();
         m_secondStart = now;
         m_secondFrames = m_secondSteps = 0;
-        m_secondWork = m_worstWork = 0.f;
+        m_secondWork = m_worstWork = m_secondStepWork = 0.f;
         m_worstBehind = 0.0;
     }
 

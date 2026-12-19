@@ -108,6 +108,8 @@ namespace sylen {
 
         constexpr double STEPS_PER_SECOND = 240.0; // same as normal play
         constexpr int MAX_STEPS = 8;               // per frame, so slow frames stay affordable
+        constexpr int BUSY_STEPS = 4;              // when it's struggling. Still faster steps than the screen
+        constexpr float BUSY_WORK = 11.f;          // ms a frame
 
         // Makes the engine work out a sprite's corners again on the next draw
         void refresh(CCSprite* sprite) {
@@ -116,6 +118,22 @@ namespace sylen {
             for (auto child : CCArrayExt<CCNode*>(sprite->getChildren())) {
                 if (auto part = typeinfo_cast<CCSprite*>(child)) refresh(part);
             }
+        }
+    }
+
+    namespace {
+        // What's about to be drawn for a sprite isn't what the sprite itself worked out
+        bool isLost(CCSprite* sprite) {
+            if (!sprite || sprite->isDirty()) return false; // dirty ones are worked out anyway
+            auto atlas = sprite->getTextureAtlas();
+            if (!atlas) return false;
+            auto index = sprite->getAtlasIndex();
+            if (index >= atlas->getTotalQuads()) return true;
+            auto const& mine = sprite->m_sQuad;
+            auto const& drawn = atlas->getQuads()[index];
+            auto same = [](ccVertex3F const& a, ccVertex3F const& b) { return a.x == b.x && a.y == b.y; };
+            return same(mine.bl.vertices, mine.tr.vertices) || !same(mine.bl.vertices, drawn.bl.vertices)
+                || !same(mine.tr.vertices, drawn.tr.vertices);
         }
     }
 
@@ -156,7 +174,7 @@ namespace sylen {
     void TriggerPreview::dropCopy() {
         m_running = false;
         this->listenToMusic(false);
-        m_copyOf.clear();
+        m_copyOf = {};
         if (!m_copy) return;
         log::info("Trigger preview: removing the copy");
         SessionLog::get().endRun(); // before its objects are gone
@@ -171,13 +189,21 @@ namespace sylen {
     }
 
     bool TriggerPreview::needsLoading() {
-        return !m_copy || std::string(m_editor->getLevelString()) != m_copyOf;
+        if (!m_copy) return true;
+        LevelPrint now(std::string(m_editor->getLevelString()));
+        if (now == m_copyOf) return false;
+        SessionLog::get().event(fmt::format(
+            "The level changed since the last copy: {} objects new or different, {} gone or different, settings {}",
+            now.notIn(m_copyOf), m_copyOf.notIn(now), now.sameSettings(m_copyOf) ? "the same" : "changed"
+        ));
+        return true;
     }
 
     bool TriggerPreview::load() {
         if (m_failed) return false;
         this->dropCopy();
 
+        HoldSound hold; // in case it's turned on while the music plays
         auto started = std::chrono::steady_clock::now();
         std::string text = m_editor->getLevelString();
         auto original = m_editor->m_level;
@@ -220,7 +246,7 @@ namespace sylen {
             this->dropCopy();
             return false;
         }
-        m_copyOf = std::move(text);
+        m_copyOf = LevelPrint(text);
 
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
         log::info("Trigger preview: copied {} objects in {} ms", m_copy->m_objects->count(), ms);
@@ -277,6 +303,8 @@ namespace sylen {
         m_running = this->seek(m_editor->m_drawGridLayer->m_playbackTime);
         if (!m_running) {
             log::warn("Trigger preview: couldn't start here");
+            SessionLog::get().event("The preview couldn't start here");
+            Notification::create("Trigger preview can't start at this spot", NotificationIcon::Warning)->show();
             return;
         }
         this->listenToMusic(true); // before the sandbox, which puts sound settings back
@@ -324,6 +352,9 @@ namespace sylen {
     // gone. Work them out again every frame instead, like moving ones.
     void TriggerPreview::showEverything() {
         int count = std::min(m_copy->m_activeObjectsCount, static_cast<int>(m_copy->m_activeObjects.size()));
+        auto turn = [this](GameObject* object) {
+            return m_frames <= 3 || (reinterpret_cast<uintptr_t>(object) / 64 + m_frames) % 8 == 0;
+        };
         for (int i = 0; i < count; i++) {
             auto object = m_copy->m_activeObjects[i];
             if (!object || object->m_isGroupDisabled || object->m_isDisabled || object->m_isDisabled2 || object->m_isInvisible) continue;
@@ -338,9 +369,13 @@ namespace sylen {
                 object->setVisible(true);
                 m_revived++;
             }
-            refresh(object);
-            refresh(object->m_colorSprite);
-            refresh(object->m_glowSprite);
+            // Working out every sprite again on every frame is slow with thousands of objects. Ones that
+            // aren't drawn where they should be are done right away, and the rest takes turns.
+            if (turn(object) || isLost(object) || isLost(object->m_colorSprite) || isLost(object->m_glowSprite)) {
+                refresh(object);
+                refresh(object->m_colorSprite);
+                refresh(object->m_glowSprite);
+            }
         }
     }
 
@@ -495,10 +530,12 @@ namespace sylen {
         int steps = 0;
         if (behind > .0005) {
             frame = static_cast<float>(behind);
-            steps = std::clamp(static_cast<int>(std::ceil(behind * STEPS_PER_SECOND)), 1, MAX_STEPS);
+            steps = std::clamp(static_cast<int>(std::ceil(behind * STEPS_PER_SECOND)), 1, m_usualWork > BUSY_WORK ? BUSY_STEPS : MAX_STEPS);
             auto cameraMoved = m_copy->m_gameState.m_cameraStepDiff / static_cast<float>(steps);
             for (int i = 0; i < steps; i++) this->step(behind / steps, i == steps - 1, cameraMoved);
         }
+
+        auto stepped = std::chrono::steady_clock::now();
 
         // Then update what you see, once per frame. This also runs when no time has
         // passed, so scrolling and zooming stay smooth.
@@ -519,7 +556,9 @@ namespace sylen {
         m_copy->m_skipArtReload = false; // the game clears this after every update
 
         auto ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - started).count();
-        SessionLog::get().frame(m_copy, m_time, behind, steps, ms);
+        auto stepMs = std::chrono::duration<float, std::milli>(stepped - started).count();
+        m_usualWork = m_frames == 1 ? ms : m_usualWork * .9f + ms * .1f;
+        SessionLog::get().frame(m_copy, m_time, behind, steps, ms, stepMs);
     }
 
     // Gives the copy its own camera back before the game's code looks at it
@@ -768,6 +807,17 @@ class $modify(PreviewBaseLayer, GJBaseGameLayer) {
         auto preview = TriggerPreview::insideCopy() ? TriggerPreview::get() : nullptr;
         if (!preview) return GJBaseGameLayer::processAreaEffects(effects, type, dt, visibleFrame);
         preview->withOwnCamera([&] { GJBaseGameLayer::processAreaEffects(effects, type, dt, visibleFrame); });
+    }
+
+    // Area triggers are by far the slowest part of a big level, and only the last small step before
+    // drawing can be seen. In the steps before it, only their fading from one value to another goes on.
+    void processAreaActions(float dt, bool visibleFrame) {
+        if (!TriggerPreview::insideCopy() || visibleFrame) return GJBaseGameLayer::processAreaActions(dt, visibleFrame);
+        for (auto effects : {
+            &m_gameState.m_moveEffectInstances, &m_gameState.m_rotateEffectInstances, &m_gameState.m_scaleEffectInstances
+        }) {
+            for (auto& effect : *effects) if (!effect.m_paused) effect.updateTransitions(dt, this);
+        }
     }
 
     // There's no real player, so nothing gets touched

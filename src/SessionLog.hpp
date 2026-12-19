@@ -19,7 +19,7 @@ namespace sylen {
         void catchingUp(bool value) { m_catchingUp = value; }
 
         void trigger(EffectGameObject* object, int step, double time, int uniqueID);
-        void frame(PlayLayer* copy, double time, double behind, int steps, float workMs);
+        void frame(PlayLayer* copy, double time, double behind, int steps, float workMs, float stepMs);
 
     private:
         struct Watched {
@@ -53,6 +53,7 @@ namespace sylen {
         int m_secondSteps = 0;
         float m_secondWork = 0.f;
         float m_worstWork = 0.f;
+        float m_secondStepWork = 0.f;
         double m_worstBehind = 0.0;
         float m_quietest = 10.f;
         float m_loudest = 0.f;

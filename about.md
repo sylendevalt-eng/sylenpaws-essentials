@@ -4,6 +4,10 @@ Tools for the Geometry Dash level editor.
 
 Open the editor and press the button with the hammer to see them all.
 
+## BPM bar
+
+Shows the song's bars and beats along the level. Open **BPM** in the tools window, then type the BPM, press **Detect**, or tap along while the song plays. Press **Play** to hear a click on every beat. Detecting is a good guess, not a promise: if it's twice as fast or slow as it should be, press **Half** or **Double**. Songs that change speed only fit one BPM at a time. The ruler is only drawn in the editor and never added to the level.
+
 ## Effect presets
 
 Pick an effect, adjust it, and press **Place**. The triggers appear in the middle of your screen, timed to your song's BPM.

@@ -1,3 +1,4 @@
+#include "BeatRuler.hpp"
 #include "Notes.hpp"
 #include "ToolsPopup.hpp"
 #include "TriggerPreview.hpp"
@@ -73,6 +74,7 @@ class $modify(EssentialsEditorUI, EditorUI) {
             }
         }
         // Under all of the editor's own buttons
+        if (auto ruler = sylen::BeatRuler::create(this)) this->addChild(ruler, -101);
         if (auto layer = sylen::NoteLayer::create(this)) this->addChild(layer, -100);
 
         this->addShortcut("note-add", [this] { sylen::notes::quickAdd(this); });

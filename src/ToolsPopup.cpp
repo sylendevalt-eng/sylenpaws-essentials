@@ -2,6 +2,7 @@
 #include "Checker.hpp"
 #include "EffectsPopup.hpp"
 #include "Notes.hpp"
+#include "TempoPopup.hpp"
 
 #include <algorithm>
 
@@ -13,7 +14,7 @@ namespace sylen {
     namespace {
         // Everything is measured from the bottom left of the window
         constexpr float W = 380.f, H = 250.f, EDGE = 14.f;
-        constexpr float PAD = 36.f, PAD_Y = 214.f, PAD_STEP = 88.f;
+        constexpr float PAD = 36.f, PAD_Y = 214.f, PAD_STEP = 70.4f;
         constexpr float MAP_Y = 128.f, MAP_H = 42.f, MAP_W = W - EDGE * 2;
         constexpr float LIST_Y = 14.f, LIST_H = 94.f, ROW = 28.f, CELL = 170.f;
         constexpr int PER_PAGE = 6;
@@ -95,6 +96,24 @@ namespace sylen {
             });
         });
 
+        // A small piece of the ruler: one bar with its beats
+        auto beats = CCDrawNode::create();
+        beats->setContentSize({24.f, 20.f});
+        beats->setAnchorPoint({.5f, .5f});
+        for (int i = 0; i < 5; i++) {
+            bool start = i % 4 == 0;
+            float high = start ? 20.f : 11.f;
+            rect(beats, i * 5.5f - .5f, -.5f, 3.f, high + 1.f, {0.f, 0.f, 0.f, 1.f});
+            rect(beats, i * 5.5f, 0.f, 2.f, high, start ? ccColor4F {1.f, .85f, .25f, 1.f} : ccColor4F {1.f, 1.f, 1.f, 1.f});
+        }
+        auto tempo = tempos::load(m_editor->m_editorLayer->m_level);
+        pad(1, tempo.isSet() ? fmt::format("{:.4g} BPM", tempo.bpm).c_str() : "BPM", false, beats, [this] {
+            auto editor = m_editor;
+            this->closeThen([&] {
+                if (auto popup = TempoPopup::create(editor)) popup->show();
+            });
+        });
+
         // A little piece of the map itself
         auto bars = CCDrawNode::create();
         bars->setContentSize({24.f, 20.f});
@@ -107,7 +126,7 @@ namespace sylen {
             rect(bars, i * 6.f, -.5f, 5.5f, heights[i] + 1.f, {0.f, 0.f, 0.f, 1.f});
             rect(bars, i * 6.f + .5f, 0.f, 4.5f, heights[i], color);
         }
-        pad(1, "Lag map", BarOverlay::lagMapOn(), bars, [this] {
+        pad(2, "Lag map", BarOverlay::lagMapOn(), bars, [this] {
             bool on = !BarOverlay::lagMapOn();
             Mod::get()->setSavedValue("lag-map", on);
             if (auto overlay = BarOverlay::get()) overlay->refresh();
@@ -119,14 +138,14 @@ namespace sylen {
 
         auto list = notes::load(m_editor->m_editorLayer->m_level);
         auto left = std::ranges::count(list, false, &Note::done);
-        pad(2, left ? fmt::format("Notes ({})", left).c_str() : "Notes", false, icon("GJ_chatBtn_001.png", 25.f), [this] {
+        pad(3, left ? fmt::format("Notes ({})", left).c_str() : "Notes", false, icon("GJ_chatBtn_001.png", 25.f), [this] {
             auto editor = m_editor;
             float length = m_load.length;
             this->closeThen([&] {
                 if (auto popup = NotesPopup::create(editor, length)) popup->show();
             });
         });
-        pad(3, "Checker", false, icon("GJ_searchIcon_001.png", 23.f), [this] {
+        pad(4, "Checker", false, icon("GJ_searchIcon_001.png", 23.f), [this] {
             auto editor = m_editor;
             float length = m_load.length;
             this->closeThen([&] {

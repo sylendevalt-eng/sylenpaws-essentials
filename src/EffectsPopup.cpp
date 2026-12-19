@@ -1,4 +1,5 @@
 #include "EffectsPopup.hpp"
+#include "BeatRuler.hpp"
 #include "Ui.hpp"
 
 #include <Geode/ui/ColorPickPopup.hpp>
@@ -52,13 +53,11 @@ namespace sylen {
 
         m_mine = loadUserPresets();
 
-        // Timing is remembered for each level, by name
+        // The same BPM as the beat ruler
         auto mod = Mod::get();
-        std::string level = editor->m_editorLayer->m_level->m_levelName;
-        auto saved = mod->getSavedValue<matjson::Value>("timing", matjson::Value::object());
-        auto mineTiming = saved[level];
-        m_timing.bpm = static_cast<float>(mineTiming["bpm"].asDouble().unwrapOr(mod->getSavedValue<double>("last-bpm", 120.0)));
-        m_timing.firstBeat = static_cast<float>(mineTiming["first"].asDouble().unwrapOr(0.0));
+        auto tempo = tempos::load(editor->m_editorLayer->m_level);
+        m_timing.bpm = tempo.isSet() ? tempo.bpm : static_cast<float>(mod->getSavedValue<double>("last-bpm", 120.0));
+        m_timing.firstBeat = tempo.firstBeat;
         m_timing.snap = mod->getSavedValue<bool>("snap", true);
 
         // Top: what's selected on the left, the song's timing on the right
@@ -446,14 +445,13 @@ namespace sylen {
     }
 
     void EffectsPopup::saveTiming() {
-        auto mod = Mod::get();
-        auto all = mod->getSavedValue<matjson::Value>("timing", matjson::Value::object());
-        auto mine = matjson::Value::object();
-        mine["bpm"] = m_timing.bpm;
-        mine["first"] = m_timing.firstBeat;
-        all[std::string(m_editor->m_editorLayer->m_level->m_levelName)] = mine;
-        mod->setSavedValue("timing", all);
-        mod->setSavedValue<double>("last-bpm", m_timing.bpm);
+        auto level = m_editor->m_editorLayer->m_level;
+        auto tempo = tempos::load(level);
+        tempo.bpm = m_timing.bpm;
+        tempo.firstBeat = m_timing.firstBeat;
+        tempos::save(level, tempo);
+        if (tempo.isSet()) Mod::get()->setSavedValue<double>("last-bpm", m_timing.bpm);
+        if (auto ruler = BeatRuler::get()) ruler->refresh();
     }
 
     void EffectsPopup::place() {

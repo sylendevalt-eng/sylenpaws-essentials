@@ -1,3 +1,8 @@
+# v0.5.0
+- BPM bar: a ruler with the song's bars and beats along the level. Type the BPM, detect it from the song, or tap along
+- A window that shows the song's wave and plays it with clicks, to check that the beats line up
+- The BPM is now remembered per song, and effects use the same one
+
 # v0.4.0
 - Notes: pin sticky notes in the level with Alt+N and tick them off as a to-do list
 - Level checker: finds triggers with empty groups, triggers that never run, clashing triggers, endless spawn loops and stacked copies

@@ -107,6 +107,48 @@ namespace sylen::ui {
             action();
         }
 
+        // A number box. Text that isn't a number yet is left alone.
+        TextInput* numberBox(
+            CCNode* parent, CCPoint center, float width, float height, std::string const& value, geode::Function<void(float)> changed
+        ) {
+            float scale = height / 30.f;
+            auto input = TextInput::create(width / scale, "0", "bigFont.fnt");
+            input->setScale(scale);
+            input->setCommonFilter(CommonFilter::Float);
+            input->setMaxCharCount(7);
+            input->setString(value);
+            input->setPosition(center);
+            input->setCallback([changed = std::move(changed)](std::string const& text) mutable {
+                if (text.empty()) changed(0.f);
+                else if (auto number = numFromString<float>(text); number && std::isfinite(number.unwrap())) changed(number.unwrap());
+            });
+            parent->addChild(input, 3);
+            return input;
+        }
+
+        // Text between two arrows
+        void stepper(CCNode* parent, CCPoint center, float width, std::string const& text, geode::Function<void(int)> step) {
+            auto shared = std::make_shared<geode::Function<void(int)>>(std::move(step));
+            button(parent, icon("GJ_arrow_03_001.png", 13.f), {center.x - width / 2.f + 6.f, center.y}, [shared] { (*shared)(-1); });
+            label(parent, text, "bigFont.fnt", {center.x, center.y + .5f}, .32f, WHITE, {.5f, .5f}, width - 28.f);
+            auto next = icon("GJ_arrow_03_001.png", 13.f);
+            next->setFlipX(true);
+            button(parent, next, {center.x + width / 2.f - 6.f, center.y}, [shared] { (*shared)(1); });
+        }
+
+        void checkBox(CCNode* parent, CCPoint at, char const* text, float width, bool on, geode::Function<void()> callback) {
+            button(parent, icon(on ? "GJ_checkOn_001.png" : "GJ_checkOff_001.png", 16.f), at, std::move(callback));
+            label(parent, text, "bigFont.fnt", {at.x + 11.f, at.y + .5f}, .32f, WHITE, {0.f, .5f}, width);
+        }
+
+        CCMenuItemSpriteExtra* textButton(
+            CCNode* parent, char const* text, char const* sprite, CCPoint center, float w, float h, geode::Function<void()> callback
+        ) {
+            auto face = plate(sprite, w, h, .65f);
+            label(face, text, "bigFont.fnt", {w / 2.f, h / 2.f + 1.f}, .38f, WHITE, {.5f, .5f}, w - 10.f);
+            return button(parent, face, center, std::move(callback));
+        }
+
         void pageArrows(CCNode* parent, float y, int pages, geode::Function<void(int)> turn) {
             if (pages < 2) return;
             auto shared = std::make_shared<geode::Function<void(int)>>(std::move(turn));
@@ -116,6 +158,16 @@ namespace sylen::ui {
             button(parent, icon("GJ_arrow_03_001.png", 18.f), {6.f, y}, [shared] { (*shared)(-1); });
         }
     };
+
+    // 2.50 -> 2.5, 3.00 -> 3
+    inline std::string tidyNumber(float value, int decimals = 2) {
+        auto text = fmt::format("{:.{}f}", value, decimals);
+        if (text.find('.') != std::string::npos) {
+            while (text.ends_with('0')) text.pop_back();
+            if (text.ends_with('.')) text.pop_back();
+        }
+        return text == "-0" ? "0" : text;
+    }
 
     inline int percentOf(float x, float length) {
         return length > 0.f ? static_cast<int>(std::round(std::clamp(x / length, 0.f, 1.f) * 100.f)) : 0;

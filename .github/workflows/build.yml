@@ -20,6 +20,10 @@ jobs:
         shell: bash
         run: clang++ -std=c++23 -O2 -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH tests/tempo.cpp -o tempo.exe && ./tempo.exe && rm tempo.exe
 
+      - name: Test structures, symmetry and paths
+        shell: bash
+        run: clang++ -std=c++23 -O1 -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH tests/shapes.cpp -o shapes.exe && ./shapes.exe && rm shapes.exe
+
       - name: Build the mod
         id: build
         uses: geode-sdk/build-geode-mod@main

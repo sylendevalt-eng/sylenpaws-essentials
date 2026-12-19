@@ -66,11 +66,11 @@ namespace sylen {
             };
         }
 
-        // Distances are in blocks. The move trigger counts 10 per block.
+        // Distances are in blocks. The move trigger shows 10 per block, but saves 30.
         Step move(float beat, float length, float x, float y) {
             return {
                 .kind = Kind::Move, .objectID = MOVE, .beat = beat, .length = length,
-                .props = {{28, f(x * 10.f)}, {29, f(y * 10.f)}}, .targetsSelection = true
+                .props = {{28, f(x * 30.f)}, {29, f(y * 30.f)}}, .targetsSelection = true
             };
         }
 

@@ -5,7 +5,7 @@
 	},
 	"id": "sylenpaws.essentials",
 	"name": "SylenPaws Essentials",
-	"version": "v0.5.0",
+	"version": "v0.6.0",
 	"developer": "SylenPaws",
 	"description": "Level editor tools: trigger effects, a trigger preview, a beat ruler, bookmarks, notes, a level checker and a lag map.",
 	"tags": [

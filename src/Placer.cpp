@@ -1,4 +1,5 @@
 #include "Placer.hpp"
+#include "PlaceTools.hpp"
 
 #include <set>
 #include <unordered_set>
@@ -6,75 +7,9 @@
 using namespace geode::prelude;
 
 namespace sylen {
+    using namespace place;
+
     namespace {
-        // An object's saved text as number -> value
-        using Props = std::map<int, std::string>;
-
-        constexpr float NORMAL_SPEED = 311.5801f; // units per second at 1x
-
-        std::string f(float v) {
-            return fmt::format("{:.4f}", v);
-        }
-
-        Props parse(std::string const& data) {
-            Props props;
-            auto parts = string::split(data, ",");
-            for (size_t i = 0; i + 1 < parts.size(); i += 2) {
-                if (auto key = numFromString<int>(parts[i])) {
-                    props[key.unwrap()] = parts[i + 1];
-                }
-            }
-            return props;
-        }
-
-        std::string write(Props const& props) {
-            std::string out;
-            // The game expects the object ID first
-            if (auto id = props.find(1); id != props.end()) out += "1," + id->second;
-            for (auto const& [key, value] : props) {
-                if (key != 1) out += fmt::format(",{},{}", key, value);
-            }
-            return out + ";";
-        }
-
-        float getNum(Props const& props, int key) {
-            auto it = props.find(key);
-            if (it == props.end()) return 0.f;
-            return numFromString<float>(it->second).unwrapOr(0.f);
-        }
-
-        // Turns times into positions, following speed portals like the music line does.
-        struct Timeline {
-            LevelEditorLayer* layer;
-            bool exact;
-
-            Timeline(LevelEditorLayer* layer, CCPoint around) : layer(layer) {
-                // Platformer levels have no fixed scroll speed. Also check that the
-                // game's own maths agrees with itself before trusting it.
-                exact = !layer->m_levelSettings->m_platformerMode;
-                if (exact) {
-                    float back = xAt(timeAt(around.x, around.y));
-                    exact = std::isfinite(back) && std::abs(back - around.x) < 30.f;
-                }
-            }
-
-            float timeAt(float x, float y) const {
-                if (!exact) return x / NORMAL_SPEED;
-                return layer->timeForPos({x, y}, 0, 0, false, 0);
-            }
-
-            float xAt(float time) const {
-                if (!exact) return time * NORMAL_SPEED;
-                return layer->posForTime(time).x;
-            }
-        };
-
-        CCPoint viewCenter(EditorUI* ui) {
-            auto win = CCDirector::get()->getWinSize();
-            CCPoint screen {win.width / 2.f, (win.height + ui->m_toolbarHeight) / 2.f};
-            return ui->m_editorLayer->m_objectLayer->convertToNodeSpace(screen);
-        }
-
         float startTime(LevelEditorLayer* layer, Timeline const& line, CCPoint center, Timing const& timing) {
             float time = std::max(0.f, line.timeAt(center.x, center.y));
             if (timing.snap) {
@@ -85,48 +20,6 @@ namespace sylen {
                 time = snapped;
             }
             return time;
-        }
-
-        struct Pending {
-            Props props;
-            CCPoint pos;
-        };
-
-        // Creates everything as one undo step, then selects it.
-        Result<int> createAll(EditorUI* ui, std::vector<Pending> const& pending) {
-            auto layer = ui->m_editorLayer;
-            auto created = CCArray::create();
-
-            for (auto item : pending) {
-                item.props[2] = f(item.pos.x);
-                item.props[3] = f(item.pos.y - 90.f); // saved heights start at the ground
-                auto made = layer->createObjectsFromString(write(item.props), true, true);
-                if (!made) continue;
-                for (auto obj : CCArrayExt<GameObject*>(made)) {
-                    // Make sure it's exactly where we wanted it
-                    auto diff = item.pos - obj->getPosition();
-                    if (std::abs(diff.x) > .01f || std::abs(diff.y) > .01f) {
-                        ui->moveObject(obj, diff);
-                    }
-                    LevelEditorLayer::updateObjectLabel(obj);
-                    created->addObject(obj);
-                }
-            }
-
-            if (created->count() == 0) {
-                return Err("The game didn't add any objects");
-            }
-
-            layer->addToUndoList(UndoObject::createWithArray(created, UndoCommand::Paste), false);
-            layer->dirtifyTriggers();
-
-            if (Mod::get()->getSettingValue<bool>("select-placed")) {
-                ui->deselectAll();
-                ui->selectObjects(created, true);
-            }
-            ui->updateButtons();
-            ui->updateObjectInfoLabel();
-            return Ok(static_cast<int>(created->count()));
         }
 
         // Settings that hold a group number
@@ -238,7 +131,9 @@ namespace sylen {
             item.pos = CCPoint{x, y};
             pending.push_back(std::move(item));
         }
-        return createAll(ui, pending);
+        auto made = createAll(ui, pending);
+        if (!made) return Err(std::move(made).unwrapErr());
+        return Ok(static_cast<int>(made.unwrap()->count()));
     }
 
     Result<UserPreset> captureSelection(EditorUI* ui, std::string name, float bpm) {
@@ -352,6 +247,8 @@ namespace sylen {
                 pending.push_back(std::move(item));
             }
         }
-        return createAll(ui, pending);
+        auto made = createAll(ui, pending);
+        if (!made) return Err(std::move(made).unwrapErr());
+        return Ok(static_cast<int>(made.unwrap()->count()));
     }
 }

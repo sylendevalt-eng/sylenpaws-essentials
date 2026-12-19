@@ -8,6 +8,26 @@ Open the editor and press the button with the hammer to see them all.
 
 Shows the song's bars and beats along the level. Open **BPM** in the tools window, then type the BPM, press **Detect**, or tap along while the song plays. Press **Play** to hear a click on every beat. Detecting is a good guess, not a promise: if it's twice as fast or slow as it should be, press **Half** or **Double**. Songs that change speed only fit one BPM at a time. The ruler is only drawn in the editor and never added to the level.
 
+## Moving structures
+
+Select the objects of something that should move, open **Structures** and press **New structure**. Pick where it moves, when it starts and how long it takes, then press **Preview** to see an outline of it move. **Apply** adds the triggers. Change something and apply again, and the old triggers are replaced.
+
+- **Built spot** decides if the structure ends where you built it, or starts there and moves away.
+- **Later by** moves the start. Below zero it starts earlier, also before it's on the screen.
+- **Random** picks a value between two numbers. It stays the same until you press **Re-roll**.
+- Tick several structures to change them together. **Stagger** starts each one a bit after the last.
+- Press **Re-sync all** after changing speed portals or the BPM.
+
+Entering and leaving the screen is timed for the normal camera, so zoom and other camera triggers can shift it a bit. Applying again takes two presses of undo.
+
+## Symmetry mode
+
+Open **Symmetry**, choose where the line goes and turn it on. Placing, moving, turning, scaling and deleting then also happens on the other side of the pink line. Objects that already have a matching one on the other side are found by themselves. Triggers, start positions and objects on the line itself aren't mirrored.
+
+## Path
+
+Select one or more objects and open **Path**. Click points in the level to draw a curve, and drag a point to move it. The yellow outlines show where everything ends up. Press **Place** when it looks right.
+
 ## Effect presets
 
 Pick an effect, adjust it, and press **Place**. The triggers appear in the middle of your screen, timed to your song's BPM.

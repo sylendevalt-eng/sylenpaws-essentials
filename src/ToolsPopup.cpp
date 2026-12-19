@@ -2,6 +2,9 @@
 #include "Checker.hpp"
 #include "EffectsPopup.hpp"
 #include "Notes.hpp"
+#include "PathTool.hpp"
+#include "StructurePopup.hpp"
+#include "Symmetry.hpp"
 #include "TempoPopup.hpp"
 
 #include <algorithm>
@@ -13,8 +16,8 @@ namespace sylen {
 
     namespace {
         // Everything is measured from the bottom left of the window
-        constexpr float W = 380.f, H = 250.f, EDGE = 14.f;
-        constexpr float PAD = 36.f, PAD_Y = 214.f, PAD_STEP = 70.4f;
+        constexpr float W = 380.f, H = 296.f, EDGE = 14.f;
+        constexpr float PAD = 34.f, PAD_Y = 263.f, PAD_ROW = 50.f, PAD_STEP = 88.f;
         constexpr float MAP_Y = 128.f, MAP_H = 42.f, MAP_W = W - EDGE * 2;
         constexpr float LIST_Y = 14.f, LIST_H = 94.f, ROW = 28.f, CELL = 170.f;
         constexpr int PER_PAGE = 6;
@@ -78,15 +81,16 @@ namespace sylen {
     void ToolsPopup::rebuildPads() {
         m_pads->removeAllChildren();
         auto pad = [this](int slot, char const* name, bool on, CCNode* picture, geode::Function<void()> callback) {
-            float x = EDGE + PAD_STEP * (slot + .5f);
+            // Two rows of four
+            float x = EDGE + PAD_STEP * (slot % 4 + .5f), y = PAD_Y - (slot / 4) * PAD_ROW;
             auto face = CCNode::create();
             face->setContentSize({PAD, PAD});
             face->setAnchorPoint({.5f, .5f});
             box(face, on ? "GJ_button_02.png" : "GJ_button_01.png", {0.f, 0.f, PAD, PAD}, WHITE, 255, .9f);
             picture->setPosition({PAD / 2.f, PAD / 2.f + .5f});
             face->addChild(picture, 2);
-            button(m_pads, face, {x, PAD_Y}, std::move(callback));
-            label(m_pads, name, "bigFont.fnt", {x, PAD_Y - 27.f}, .33f, on ? PICKED : WHITE, {.5f, .5f}, PAD_STEP - 4.f);
+            button(m_pads, face, {x, y}, std::move(callback));
+            label(m_pads, name, "bigFont.fnt", {x, y - 24.f}, .33f, on ? PICKED : WHITE, {.5f, .5f}, PAD_STEP - 4.f);
         };
 
         pad(0, "Effects", false, icon(kindIcon(Kind::Shake), 25.f), [this] {
@@ -94,6 +98,48 @@ namespace sylen {
             this->closeThen([&] {
                 if (auto popup = EffectsPopup::create(editor)) popup->show();
             });
+        });
+
+        auto made = structures::load(m_editor->m_editorLayer->m_level);
+        pad(2, made.empty() ? "Structures" : fmt::format("Structures ({})", made.size()).c_str(), false, icon("edit_eMoveComBtn_001.png", 25.f), [this] {
+            auto editor = m_editor;
+            float length = m_load.length;
+            this->closeThen([&] {
+                if (auto popup = StructuresPopup::create(editor, length)) popup->show();
+            });
+        });
+
+        // Two halves with the line between them
+        auto halves = CCDrawNode::create();
+        halves->setContentSize({24.f, 20.f});
+        halves->setAnchorPoint({.5f, .5f});
+        for (int side : {-1, 1}) {
+            CCPoint back[] {{12.f + side * 2.5f, -1.f}, {12.f + side * 13.f, -1.f}, {12.f + side * 2.5f, 21.f}};
+            CCPoint front[] {{12.f + side * 3.5f, .3f}, {12.f + side * 11.2f, .3f}, {12.f + side * 3.5f, 17.f}};
+            halves->drawPolygon(back, 3, {0.f, 0.f, 0.f, 1.f}, 0.f, {0.f, 0.f, 0.f, 0.f});
+            halves->drawPolygon(front, 3, side < 0 ? ccColor4F {1.f, 1.f, 1.f, 1.f} : ccColor4F {.35f, 1.f, 1.f, 1.f}, 0.f, {0.f, 0.f, 0.f, 0.f});
+        }
+        rect(halves, 11.4f, -1.f, 1.2f, 22.f, {1.f, .35f, .9f, 1.f});
+        pad(3, "Symmetry", Symmetry::get() && Symmetry::get()->isOn(), halves, [this] {
+            auto editor = m_editor;
+            this->closeThen([&] {
+                if (auto popup = SymmetryPopup::create(editor)) popup->show();
+            });
+        });
+
+        // A curve with stops on it
+        auto curve = CCDrawNode::create();
+        curve->setContentSize({24.f, 20.f});
+        curve->setAnchorPoint({.5f, .5f});
+        auto path = path::line({{0.f, 3.f}, {8.f, 16.f}, {16.f, 4.f}, {24.f, 17.f}}, true);
+        for (size_t i = 1; i < path.size(); i++) curve->drawSegment({path[i - 1].x, path[i - 1].y}, {path[i].x, path[i].y}, 1.f, {0.f, 0.f, 0.f, 1.f});
+        for (auto const& stop : path::spread(path, 5)) {
+            curve->drawDot({stop.at.x, stop.at.y}, 3.2f, {0.f, 0.f, 0.f, 1.f});
+            curve->drawDot({stop.at.x, stop.at.y}, 2.3f, {1.f, .85f, .25f, 1.f});
+        }
+        pad(4, "Path", false, curve, [this] {
+            auto editor = m_editor;
+            this->closeThen([&] { PathTool::start(editor); });
         });
 
         // A small piece of the ruler: one bar with its beats
@@ -126,7 +172,7 @@ namespace sylen {
             rect(bars, i * 6.f, -.5f, 5.5f, heights[i] + 1.f, {0.f, 0.f, 0.f, 1.f});
             rect(bars, i * 6.f + .5f, 0.f, 4.5f, heights[i], color);
         }
-        pad(2, "Lag map", BarOverlay::lagMapOn(), bars, [this] {
+        pad(5, "Lag map", BarOverlay::lagMapOn(), bars, [this] {
             bool on = !BarOverlay::lagMapOn();
             Mod::get()->setSavedValue("lag-map", on);
             if (auto overlay = BarOverlay::get()) overlay->refresh();
@@ -138,14 +184,14 @@ namespace sylen {
 
         auto list = notes::load(m_editor->m_editorLayer->m_level);
         auto left = std::ranges::count(list, false, &Note::done);
-        pad(3, left ? fmt::format("Notes ({})", left).c_str() : "Notes", false, icon("GJ_chatBtn_001.png", 25.f), [this] {
+        pad(6, left ? fmt::format("Notes ({})", left).c_str() : "Notes", false, icon("GJ_chatBtn_001.png", 25.f), [this] {
             auto editor = m_editor;
             float length = m_load.length;
             this->closeThen([&] {
                 if (auto popup = NotesPopup::create(editor, length)) popup->show();
             });
         });
-        pad(4, "Checker", false, icon("GJ_searchIcon_001.png", 23.f), [this] {
+        pad(7, "Checker", false, icon("GJ_searchIcon_001.png", 23.f), [this] {
             auto editor = m_editor;
             float length = m_load.length;
             this->closeThen([&] {

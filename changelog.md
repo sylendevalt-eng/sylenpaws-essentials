@@ -1,3 +1,9 @@
+# v0.6.0
+- Moving structures: make a group of objects slide, turn or grow when it enters or leaves the screen, or on a bar. With random values, presets and a preview
+- Symmetry mode: what you place, move, turn or delete on one side also happens on the other
+- Path: click a curve in the level and spread the selected objects along it
+- Fixed the Appear and Disappear effects only moving a third of the distance you picked. Ones you already placed stay as they are
+
 # v0.5.0
 - BPM bar: a ruler with the song's bars and beats along the level. Type the BPM, detect it from the song, or tap along
 - A window that shows the song's wave and plays it with clicks, to check that the beats line up

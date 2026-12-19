@@ -1,10 +1,13 @@
 #include "BeatRuler.hpp"
 #include "Notes.hpp"
+#include "PathTool.hpp"
+#include "Symmetry.hpp"
 #include "ToolsPopup.hpp"
 #include "TriggerPreview.hpp"
 #include "Ui.hpp"
 
 #include <Geode/modify/EditorUI.hpp>
+#include <Geode/modify/LevelEditorLayer.hpp>
 
 using namespace geode::prelude;
 
@@ -75,6 +78,7 @@ class $modify(EssentialsEditorUI, EditorUI) {
         }
         // Under all of the editor's own buttons
         if (auto ruler = sylen::BeatRuler::create(this)) this->addChild(ruler, -101);
+        if (auto symmetry = sylen::Symmetry::create(this)) this->addChild(symmetry, -102);
         if (auto layer = sylen::NoteLayer::create(this)) this->addChild(layer, -100);
 
         this->addShortcut("note-add", [this] { sylen::notes::quickAdd(this); });
@@ -93,9 +97,24 @@ class $modify(EssentialsEditorUI, EditorUI) {
         );
     }
 
+    GameObject* createObject(int objectID, CCPoint position) {
+        auto object = EditorUI::createObject(objectID, position);
+        if (auto symmetry = sylen::Symmetry::get(); symmetry && object) symmetry->placed(object);
+        return object;
+    }
+
+    // Pasting and duplicating
+    CCArray* pasteObjects(std::string str, bool withColor, bool noUndo) {
+        auto made = EditorUI::pasteObjects(str, withColor, noUndo);
+        if (auto symmetry = sylen::Symmetry::get(); symmetry && made) {
+            for (auto object : CCArrayExt<GameObject*>(made)) symmetry->placed(object);
+        }
+        return made;
+    }
+
     // Not while playing, paused, or typing in a window
     bool canUseShortcuts() {
-        if (m_editorLayer->m_playbackMode != PlaybackMode::Not || m_playbackActive) return false;
+        if (m_editorLayer->m_playbackMode != PlaybackMode::Not || m_playbackActive || sylen::PathTool::get()) return false;
         auto hasWindow = [](CCNode* parent) {
             if (!parent) return false;
             for (auto child : parent->getChildrenExt()) {
@@ -245,5 +264,32 @@ class $modify(EssentialsEditorUI, EditorUI) {
         EditorUI::showUI(show);
         if (auto button = m_fields->m_toolsButton) button->setVisible(show);
         this->updatePreviewButtons();
+    }
+};
+
+// Keeps the two sides of symmetry mode the same, also after undo
+class $modify(EssentialsEditorLayer, LevelEditorLayer) {
+    void addSpecial(GameObject* object) {
+        LevelEditorLayer::addSpecial(object);
+        if (auto symmetry = sylen::Symmetry::get()) symmetry->cameIn(object);
+    }
+
+    void removeSpecial(GameObject* object) {
+        if (auto symmetry = sylen::Symmetry::get()) symmetry->wentAway(object);
+        LevelEditorLayer::removeSpecial(object);
+    }
+
+    void undoLastAction() {
+        auto symmetry = sylen::Symmetry::get();
+        if (symmetry) symmetry->beforeUndo();
+        LevelEditorLayer::undoLastAction();
+        if (symmetry) symmetry->afterUndo();
+    }
+
+    void redoLastAction() {
+        auto symmetry = sylen::Symmetry::get();
+        if (symmetry) symmetry->beforeUndo();
+        LevelEditorLayer::redoLastAction();
+        if (symmetry) symmetry->afterUndo();
     }
 };

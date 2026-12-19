@@ -1,4 +1,5 @@
 // Run with: clang++ -std=c++23 -fsanitize=address,undefined tests/shapes.cpp -o shapes && ./shapes
+#include "../src/CascadeMath.hpp"
 #include "../src/MirrorMath.hpp"
 #include "../src/Motion.hpp"
 #include "../src/PathMath.hpp"
@@ -160,7 +161,86 @@ void pathTests() {
     check(close(turn.x, 0) && close(turn.y, 10), "turning");
 }
 
+void outTests() {
+    using namespace sylen::motion;
+    std::mt19937 rng(11);
+    auto any = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+    for (int i = 0; i < 3000; i++) {
+        Settings in;
+        in.x = {any(-300, 300), 0}, in.y = {any(-99, 99), 0}, in.turn = {any(-180, 180), 0}, in.size = {any(.2f, 5), 1};
+        in.unit = Unit(i % 3), in.easing = i % 19, in.lands = true, in.back = i % 2, in.repeat = 1 + i % 4;
+        auto out = opposite(in);
+        auto a = roll(in, i), b = roll(out, i);
+        auto pa = plan(in, 1), pb = plan(out, 1);
+        double leaves = pa.total() + 3;
+        auto at = [&](double t) { return both(poseAt(pa, in, a, t), poseAt(pb, out, b, t - leaves)); };
+        auto home = at(pa.total() + 1), away = at(leaves + 50), before = at(-1);
+        check(close(home.x, 0, .3f) && close(home.y, 0, .3f) && close(home.turn, 0, .2f) && close(home.size, 1), "rests where it was built");
+        if (!in.back && in.repeat == 1) {
+            check(close(away.x, before.x, .3f) && close(away.y, before.y, .3f) && close(away.turn, before.turn, .3f) && close(away.size, before.size, .02f * before.size), "goes back to where it came from");
+        }
+        check(pb.setup == 0 && !pb.forever && out.easing >= 0 && out.easing < 19 && out.start == Start::Leave && out.offset < 0, "the opposite can be used for going out");
+        check(close(opposite(out).x.from, in.x.from) && close(opposite(out).size.from, in.size.from, .01f), "twice the opposite");
+    }
+}
+
+void cascadeTests() {
+    using namespace sylen::cascade;
+    std::mt19937 rng(13);
+    auto any = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+    for (int i = 0; i < 800; i++) {
+        std::vector<Thing> things;
+        int n = 1 + rng() % 150;
+        for (int k = 0; k < n; k++) things.push_back({any(-200, 3000), any(-90, 900), int(rng() % 12)});
+        auto how = Split(i % 4);
+        float wide = any(5, 200);
+        auto pieces = cut(things, how, wide);
+        std::vector<int> seen(n), piece(n);
+        for (size_t p = 0; p < pieces.size(); p++) for (size_t k : pieces[p]) seen[k]++, piece[k] = int(p);
+        check(std::ranges::all_of(seen, [](int s) { return s == 1; }), "everything is in exactly one piece");
+        bool right = true;
+        for (int a = 0; a < n; a++) for (int b = 0; b < a; b++) {
+            bool same = piece[a] == piece[b];
+            if (how == Split::Single) right &= !same;
+            if (how == Split::Linked) right &= same == (things[a].link && things[a].link == things[b].link);
+            if (how == Split::Columns && same) right &= std::abs(things[a].x - things[b].x) <= wide + .1f;
+            if (how == Split::Rows && same) right &= std::abs(things[a].y - things[b].y) <= wide + .1f;
+        }
+        check(right, "the right things are together");
+
+        std::vector<Spot> spots;
+        for (auto const& p : pieces) spots.push_back({things[p[0]].x, things[p[0]].y});
+        for (int o = 0; o < 7; o++) {
+            auto s = steps(spots, Order(o), i);
+            std::vector<int> sorted = s;
+            std::ranges::sort(sorted);
+            bool whole = sorted.front() == 0;
+            for (size_t k = 1; k < sorted.size(); k++) whole &= sorted[k] - sorted[k - 1] <= 1;
+            check(whole && s == steps(spots, Order(o), i), "no gaps in the order, and it stays the same");
+            bool good = true;
+            for (size_t a = 0; a < s.size(); a++) for (size_t b = 0; b < s.size(); b++) {
+                if (Order(o) == Order::Right && s[a] < s[b]) good &= spots[a].x < spots[b].x;
+                if (Order(o) == Order::Left && s[a] < s[b]) good &= spots[a].x > spots[b].x;
+                if (Order(o) == Order::Up && s[a] < s[b]) good &= spots[a].y < spots[b].y;
+                if (Order(o) == Order::Down && s[a] < s[b]) good &= spots[a].y > spots[b].y;
+                if (Order(o) == Order::Random && a != b) good &= s[a] != s[b];
+            }
+            check(good, std::string("order ") + ORDERS[o]);
+        }
+    }
+    // Four blocks in a row
+    std::vector<Spot> four {{15, 0}, {45, 0}, {75, 0}, {105, 0}};
+    check(steps(four, Order::Outward, 1) == std::vector {1, 0, 0, 1} && steps(four, Order::Inward, 1) == std::vector {0, 1, 1, 0}, "both sides at once");
+    check(cut({{15, 0}, {15, 99}, {45, 0}}, Split::Columns, 30).size() == 2, "a column is a block wide");
+    check(steps({}, Order::Random, 1).empty() && cut({}, Split::Rows, 30).empty(), "nothing selected");
+    check(cut({{15, 0}}, Split::Columns, 0).size() == 1, "a width of zero");
+    Rows rows;
+    check(rows.take(0) == 0 && rows.take(0) == 1 && rows.take(30) == 0 && rows.take(15) == 2 && rows.take(60) == 0, "triggers don't overlap");
+}
+
 int main() {
+    outTests();
+    cascadeTests();
     motionTests();
     mirrorTests();
     pathTests();

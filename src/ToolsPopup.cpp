@@ -1,4 +1,5 @@
 #include "ToolsPopup.hpp"
+#include "Cascade.hpp"
 #include "Checker.hpp"
 #include "EffectsPopup.hpp"
 #include "Notes.hpp"
@@ -17,7 +18,7 @@ namespace sylen {
     namespace {
         // Everything is measured from the bottom left of the window
         constexpr float W = 380.f, H = 296.f, EDGE = 14.f;
-        constexpr float PAD = 34.f, PAD_Y = 263.f, PAD_ROW = 50.f, PAD_STEP = 88.f;
+        constexpr float PAD = 34.f, PAD_Y = 263.f, PAD_ROW = 50.f, PAD_STEP = 70.4f;
         constexpr float MAP_Y = 128.f, MAP_H = 42.f, MAP_W = W - EDGE * 2;
         constexpr float LIST_Y = 14.f, LIST_H = 94.f, ROW = 28.f, CELL = 170.f;
         constexpr int PER_PAGE = 6;
@@ -81,8 +82,8 @@ namespace sylen {
     void ToolsPopup::rebuildPads() {
         m_pads->removeAllChildren();
         auto pad = [this](int slot, char const* name, bool on, CCNode* picture, geode::Function<void()> callback) {
-            // Two rows of four
-            float x = EDGE + PAD_STEP * (slot % 4 + .5f), y = PAD_Y - (slot / 4) * PAD_ROW;
+            // Two rows of five
+            float x = EDGE + PAD_STEP * (slot % 5 + .5f), y = PAD_Y - (slot / 5) * PAD_ROW;
             auto face = CCNode::create();
             face->setContentSize({PAD, PAD});
             face->setAnchorPoint({.5f, .5f});
@@ -109,6 +110,21 @@ namespace sylen {
             });
         });
 
+        // The same block three times, each a bit further along
+        auto stairs = CCDrawNode::create();
+        stairs->setContentSize({24.f, 20.f});
+        stairs->setAnchorPoint({.5f, .5f});
+        for (int i = 0; i < 3; i++) {
+            rect(stairs, i * 8.5f - .8f, i * 5.5f - .3f, 8.1f, 8.6f, {0.f, 0.f, 0.f, 1.f});
+            rect(stairs, i * 8.5f + .2f, i * 5.5f + .7f, 6.1f, 6.6f, {1.f, .85f, .25f, .45f + i * .275f});
+        }
+        pad(3, "Cascade", false, stairs, [this] {
+            auto editor = m_editor;
+            this->closeThen([&] {
+                if (auto popup = CascadePopup::create(editor)) popup->show();
+            });
+        });
+
         // Two halves with the line between them
         auto halves = CCDrawNode::create();
         halves->setContentSize({24.f, 20.f});
@@ -120,7 +136,7 @@ namespace sylen {
             halves->drawPolygon(front, 3, side < 0 ? ccColor4F {1.f, 1.f, 1.f, 1.f} : ccColor4F {.35f, 1.f, 1.f, 1.f}, 0.f, {0.f, 0.f, 0.f, 0.f});
         }
         rect(halves, 11.4f, -1.f, 1.2f, 22.f, {1.f, .35f, .9f, 1.f});
-        pad(3, "Symmetry", Symmetry::get() && Symmetry::get()->isOn(), halves, [this] {
+        pad(4, "Symmetry", Symmetry::get() && Symmetry::get()->isOn(), halves, [this] {
             auto editor = m_editor;
             this->closeThen([&] {
                 if (auto popup = SymmetryPopup::create(editor)) popup->show();
@@ -137,7 +153,7 @@ namespace sylen {
             curve->drawDot({stop.at.x, stop.at.y}, 3.2f, {0.f, 0.f, 0.f, 1.f});
             curve->drawDot({stop.at.x, stop.at.y}, 2.3f, {1.f, .85f, .25f, 1.f});
         }
-        pad(4, "Path", false, curve, [this] {
+        pad(5, "Path", false, curve, [this] {
             auto editor = m_editor;
             this->closeThen([&] { PathTool::start(editor); });
         });
@@ -172,7 +188,7 @@ namespace sylen {
             rect(bars, i * 6.f, -.5f, 5.5f, heights[i] + 1.f, {0.f, 0.f, 0.f, 1.f});
             rect(bars, i * 6.f + .5f, 0.f, 4.5f, heights[i], color);
         }
-        pad(5, "Lag map", BarOverlay::lagMapOn(), bars, [this] {
+        pad(6, "Lag map", BarOverlay::lagMapOn(), bars, [this] {
             bool on = !BarOverlay::lagMapOn();
             Mod::get()->setSavedValue("lag-map", on);
             if (auto overlay = BarOverlay::get()) overlay->refresh();
@@ -184,14 +200,14 @@ namespace sylen {
 
         auto list = notes::load(m_editor->m_editorLayer->m_level);
         auto left = std::ranges::count(list, false, &Note::done);
-        pad(6, left ? fmt::format("Notes ({})", left).c_str() : "Notes", false, icon("GJ_chatBtn_001.png", 25.f), [this] {
+        pad(7, left ? fmt::format("Notes ({})", left).c_str() : "Notes", false, icon("GJ_chatBtn_001.png", 25.f), [this] {
             auto editor = m_editor;
             float length = m_load.length;
             this->closeThen([&] {
                 if (auto popup = NotesPopup::create(editor, length)) popup->show();
             });
         });
-        pad(7, "Checker", false, icon("GJ_searchIcon_001.png", 23.f), [this] {
+        pad(8, "Checker", false, icon("GJ_searchIcon_001.png", 23.f), [this] {
             auto editor = m_editor;
             float length = m_load.length;
             this->closeThen([&] {

@@ -16,7 +16,7 @@ namespace sylen {
             {"Never runs", "Set to spawn, but without a group nothing can spawn them."},
             {"Clashes", "Different triggers change the same thing at the same spot."},
             {"Endless loops", "These spawn each other forever, which can freeze the game."},
-            {"Stacked", "Exact copies in the same place. Clicking selects the extra ones."},
+            {"Stacked", "Identical in every way, same spot. Clicking selects the extras."},
         };
 
         // Where you were, so you can work through a list
@@ -109,7 +109,22 @@ namespace sylen {
             m_objects.push_back(object);
         }
 
-        m_problems = check::run(items, [&](size_t i) { return std::string(m_objects[i]->getSaveString(layer)); });
+        m_problems = check::run(items, [&](size_t i) {
+            auto object = m_objects[i];
+            auto text = std::string(object->getSaveString(layer));
+            // What's saved is rounded, and doesn't have to be what you see. So copies also have to
+            // be exactly the same size on the screen. Objects that pulse to music change all the time.
+            auto look = [&](int key, float value) { text += fmt::format(",{},{:.9g}", key, value); };
+            look(100001, object->m_scaleX);
+            look(100002, object->m_scaleY);
+            if (!object->m_usesAudioScale) {
+                look(100003, object->getScaleX());
+                look(100004, object->getScaleY());
+            }
+            look(100005, object->getRotationX());
+            look(100006, object->getRotationY());
+            return text;
+        });
     }
 
     void CheckerPopup::select(std::vector<size_t> const& which, bool onlyExtras) {

@@ -30,7 +30,10 @@ namespace sylen {
         EditorUI* m_editor = nullptr;
         std::vector<Structure> m_list;
         std::vector<size_t> m_chosen; // which ones in the list
-        motion::Settings m_settings;
+        motion::Settings m_settings; // of the tab that's open
+        motion::Settings m_other;    // of the other tab
+        bool m_goingOut = false;     // which tab is open
+        bool m_leaves = false;
         Tempo m_tempo;
         float m_stagger = 0.f;
         int m_preset = 0;
@@ -42,6 +45,8 @@ namespace sylen {
         std::vector<Structure> result(); // the chosen ones with the new settings
         void rebuild();
         void rebuildSoon();
+        void fitTab();
+        void openTab(bool goingOut);
         void showSummary();
         void apply();
         void preview();

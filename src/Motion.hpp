@@ -182,6 +182,28 @@ namespace sylen::motion {
         return {rolled.x * UNITS * n, rolled.y * UNITS * n, rolled.turn * n, size};
     }
 
+    // Coming in and going out are separate movements, and the game adds them up
+    inline Pose both(Pose const& a, Pose const& b) {
+        return {a.x + b.x, a.y + b.y, a.turn + b.turn, a.size * b.size};
+    }
+
+    // Back to where it came from, when it's about to leave
+    inline Settings opposite(Settings s) {
+        for (auto range : {&s.x, &s.y, &s.turn}) *range = {-range->from, -range->to};
+        for (float* size : {&s.size.from, &s.size.to}) *size = 1.f / std::clamp(*size, .05f, 20.f);
+        s.start = Start::Leave;
+        s.offset = -(s.unit == Unit::Seconds ? 1.f : s.unit == Unit::Bars ? .5f : 2.f);
+        s.lands = false;
+        s.back = false;
+        s.repeat = 1;
+        // What eases out on the way in, eases in on the way out
+        switch (s.easing) {
+            case 3: case 6: case 9: case 12: case 15: case 18: s.easing -= 1; break;
+            default: break;
+        }
+        return s;
+    }
+
     // How far the player is when the left edge of something comes into view, or starts to leave it.
     // The camera keeps the player 75 units left of the middle.
     inline float playerWhenEntering(float left, float screen) { return left - screen / 2.f - 75.f; }

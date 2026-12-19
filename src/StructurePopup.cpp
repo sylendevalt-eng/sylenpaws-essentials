@@ -241,7 +241,10 @@ namespace sylen {
         std::map<size_t, float> place;
         for (size_t i : m_chosen) place[i] = structures::boundsOf(structures::members(editor->m_editorLayer, m_list[i])).getMinX();
         std::ranges::stable_sort(m_chosen, {}, [&](size_t i) { return place[i]; });
-        m_settings = m_list[m_chosen.front()].settings;
+        auto const& first = m_list[m_chosen.front()];
+        m_settings = first.settings;
+        m_leaves = first.leaves;
+        m_other = first.out;
         // Without a BPM beats mean nothing yet
         if (!m_tempo.isSet() && m_settings == motion::Settings {}) {
             m_settings.unit = motion::Unit::Seconds;
@@ -252,7 +255,7 @@ namespace sylen {
         bool one = m_chosen.size() == 1;
         label(
             m_mainLayer, one ? m_list[m_chosen[0]].name : fmt::format("{} structures", m_chosen.size()), "goldFont.fnt",
-            {30.f, SH - 20.f}, .7f, WHITE, {0.f, .5f}, 200.f
+            {30.f, SH - 20.f}, .7f, WHITE, {0.f, .5f}, 176.f
         );
         box(m_mainLayer, "square02b_001.png", {EDGE, PANEL_Y, LEFT_W, PANEL_H}, BROWN, 255);
         box(m_mainLayer, "square02b_001.png", {RIGHT, PANEL_Y, RIGHT_W, PANEL_H}, BROWN, 255);
@@ -269,14 +272,18 @@ namespace sylen {
         std::vector<Structure> out;
         for (size_t i = 0; i < m_chosen.size(); i++) {
             auto s = m_list[m_chosen[i]];
-            s.settings = m_settings;
-            if (m_settings.start == motion::Start::Beat) {
-                // The start is counted in bars, the delay in whatever unit is picked
-                double bar = m_tempo.isSet() ? m_tempo.length() * m_tempo.perBar : 1.0;
-                double unit = m_settings.unit == motion::Unit::Seconds || !m_tempo.isSet() ? 1.0 : structures::secondsPer(m_settings.unit, m_tempo);
-                s.settings.bar += static_cast<float>(i * m_stagger * unit / bar);
+            s.settings = m_goingOut ? m_other : m_settings;
+            s.leaves = m_leaves;
+            s.out = m_goingOut ? m_settings : m_other;
+            for (auto set : {&s.settings, &s.out}) {
+                if (set->start == motion::Start::Beat) {
+                    // The start is counted in bars, the delay in whatever unit is picked
+                    double bar = m_tempo.isSet() ? m_tempo.length() * m_tempo.perBar : 1.0;
+                    double unit = set->unit == motion::Unit::Seconds || !m_tempo.isSet() ? 1.0 : structures::secondsPer(set->unit, m_tempo);
+                    set->bar += static_cast<float>(i * m_stagger * unit / bar);
+                }
+                else set->offset += i * m_stagger;
             }
-            else s.settings.offset += i * m_stagger;
             out.push_back(std::move(s));
         }
         return out;
@@ -307,17 +314,21 @@ namespace sylen {
         else tell(done == 1 ? "Applied!" : fmt::format("Applied to {} structures", done), NotificationIcon::Success);
         // What was just staggered shouldn't be staggered again on top
         if (m_stagger != 0.f) {
-            m_settings = m_list[m_chosen.front()].settings;
+            auto const& first = m_list[m_chosen.front()];
+            m_settings = m_goingOut ? first.out : first.settings;
+            m_other = m_goingOut ? first.settings : first.out;
         }
         this->rebuildSoon();
     }
 
     void StructurePopup::preview() {
         auto list = this->result();
-        if (std::ranges::none_of(list, [](Structure const& s) { return motion::roll(s.settings, s.seed).any(); })) {
+        if (std::ranges::none_of(list, [](Structure const& s) {
+                return motion::roll(s.settings, s.seed).any() || (s.leaves && motion::roll(s.out, structures::outSeed(s.seed)).any());
+            })) {
             return tell("Set a movement first");
         }
-        if (m_settings.unit != motion::Unit::Seconds && !m_tempo.isSet()) {
+        if ((m_settings.unit != motion::Unit::Seconds || (m_leaves && m_other.unit != motion::Unit::Seconds)) && !m_tempo.isSet()) {
             return tell("Set your song's BPM first, or use seconds");
         }
         // The window steps aside, but stays there to keep clicks away from the level
@@ -347,7 +358,8 @@ namespace sylen {
             text = m_settings.random ? "Each structure gets its own random values" : "All of them move the same way";
         }
         else {
-            auto r = motion::roll(m_settings, m_list[m_chosen[0]].seed);
+            auto seed = m_list[m_chosen[0]].seed;
+            auto r = motion::roll(m_settings, m_goingOut ? structures::outSeed(seed) : seed);
             if (r.x != 0.f) text += fmt::format("X {}   ", tidyNumber(r.x));
             if (r.y != 0.f) text += fmt::format("Y {}   ", tidyNumber(r.y));
             if (r.turns()) text += fmt::format("Turn {}   ", tidyNumber(r.turn));
@@ -358,9 +370,39 @@ namespace sylen {
         m_summary->limitLabelWidth(m_settings.random ? 290.f : 380.f, .55f, .1f);
     }
 
+    // Something going out always starts where it was built, and can't go on forever
+    void StructurePopup::fitTab() {
+        if (!m_goingOut) return;
+        m_settings.lands = false;
+        m_settings.repeat = std::max(1, m_settings.repeat);
+        if (m_settings.start == motion::Start::Enter) m_settings.start = motion::Start::Leave;
+    }
+
+    void StructurePopup::openTab(bool goingOut) {
+        if (goingOut == m_goingOut) return;
+        // The first time it simply goes back to where it came from
+        if (goingOut && !m_leaves) {
+            m_leaves = true;
+            m_other = motion::opposite(m_settings);
+        }
+        std::swap(m_settings, m_other);
+        m_goingOut = goingOut;
+        this->rebuildSoon();
+    }
+
     void StructurePopup::rebuild() {
         m_content->removeAllChildren();
         auto& s = m_settings;
+
+        // Green when it's used, blue when it's open
+        textButton(
+            m_content, "Coming in", !m_goingOut ? "GJ_button_02.png" : "GJ_button_01.png", {SW - EDGE - 141.f, SH - 19.f}, 90.f, 20.f,
+            [this] { this->openTab(false); }
+        );
+        textButton(
+            m_content, "Going out", m_goingOut ? "GJ_button_02.png" : m_leaves ? "GJ_button_01.png" : "GJ_button_04.png",
+            {SW - EDGE - 45.f, SH - 19.f}, 90.f, 20.f, [this] { this->openTab(true); }
+        );
 
         // Left: where it goes
         label(m_content, "Movement", "goldFont.fnt", {EDGE + 10.f, 242.f}, .45f, WHITE);
@@ -390,7 +432,13 @@ namespace sylen {
         row(1, "Y", s.y);
         row(2, "Turn", s.turn);
         row(3, "Size", s.size);
-        label(m_content, "X and Y: 10 is one block. Size: 1 is normal.", "chatFont.fnt", {EDGE + LEFT_W / 2.f, 118.f}, .45f, WHITE, {.5f, .5f}, LEFT_W - 14.f);
+        if (m_goingOut) {
+            textButton(m_content, "Opposite of coming in", "GJ_button_04.png", {EDGE + LEFT_W / 2.f, 119.f}, 150.f, 17.f, [this] {
+                m_settings = motion::opposite(m_other);
+                this->rebuildSoon();
+            });
+        }
+        else label(m_content, "X and Y: 10 is one block. Size: 1 is normal.", "chatFont.fnt", {EDGE + LEFT_W / 2.f, 118.f}, .45f, WHITE, {.5f, .5f}, LEFT_W - 14.f);
 
         // Right: when and how
         constexpr float LABEL = RIGHT + 9.f, MIDDLE = RIGHT + 135.f;
@@ -423,15 +471,25 @@ namespace sylen {
         stepper(m_content, {MIDDLE + 28.f, y}, 70.f, UNITS[static_cast<int>(s.unit)], [this, turn](int by) { turn(m_settings.unit, by, 3); });
         y = line(3, "Easing");
         stepper(m_content, {MIDDLE, y}, 124.f, motion::EASINGS[s.easing], [this, turn](int by) { turn(m_settings.easing, by, 19); });
-        y = line(4, "Built spot");
-        stepper(m_content, {MIDDLE, y}, 124.f, s.lands ? "Is the end" : "Is the start", [this](int) {
-            m_settings.lands = !m_settings.lands;
-            this->rebuildSoon();
-        });
+        if (m_goingOut) {
+            y = line(4, "Goes out");
+            stepper(m_content, {MIDDLE, y}, 124.f, "Yes", [this](int) {
+                this->openTab(false);
+                m_leaves = false;
+            });
+        }
+        else {
+            y = line(4, "Built spot");
+            stepper(m_content, {MIDDLE, y}, 124.f, s.lands ? "Is the end" : "Is the start", [this](int) {
+                m_settings.lands = !m_settings.lands;
+                this->rebuildSoon();
+            });
+        }
         y = line(5, "Repeat");
         stepper(m_content, {MIDDLE, y}, 124.f, s.repeat <= 0 ? "Forever" : s.repeat == 1 ? "Once" : fmt::format("{} times", s.repeat), [this](int by) {
             // Forever comes before once and after the highest number
             m_settings.repeat = (m_settings.repeat + by + 33) % 33;
+            if (m_goingOut && m_settings.repeat == 0) m_settings.repeat = by > 0 ? 1 : 32;
             this->rebuildSoon();
         });
         checkBox(m_content, {LABEL + 8.f, 117.f}, "Back and forth", 78.f, s.back, [this] {
@@ -461,6 +519,7 @@ namespace sylen {
         });
         textButton(m_content, "Use", "GJ_button_02.png", {EDGE + 193.f, 66.f}, 42.f, 20.f, [this, chosen] {
             m_settings = chosen.settings;
+            this->fitTab();
             if (!m_tempo.isSet() && m_settings.unit != motion::Unit::Seconds) {
                 // Half a second for every beat, like 120 BPM
                 m_settings.length *= .5f;
@@ -500,6 +559,7 @@ namespace sylen {
         textButton(m_content, "Paste", "GJ_button_04.png", {EDGE + 138.f, 32.f}, 58.f, 26.f, [this] {
             if (!s_copied) return tell("Copy a movement first");
             m_settings = *s_copied;
+            this->fitTab();
             this->rebuildSoon();
         });
         textButton(m_content, "Preview", "GJ_button_02.png", {EDGE + 221.f, 32.f}, 96.f, 30.f, [this] { this->preview(); });

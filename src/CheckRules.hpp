@@ -259,9 +259,11 @@ namespace sylen::check {
 
         // 5. Exact copies in exactly the same place
         std::map<std::tuple<int, float, float>, std::vector<size_t>> places;
+        std::map<std::pair<float, float>, size_t> crowd; // everything in one spot, also other objects
         for (size_t i = 0; i < items.size(); i++) {
             if (std::isfinite(items[i].x) && std::isfinite(items[i].y)) {
                 places[{items[i].id, items[i].x, items[i].y}].push_back(i);
+                crowd[{items[i].x, items[i].y}]++;
             }
         }
         for (auto const& [place, list] : places) {
@@ -270,7 +272,14 @@ namespace sylen::check {
             for (size_t i : list) same[tidy(settings(i), true)].push_back(i);
             for (auto const& [text, copies] : same) {
                 if (copies.size() < 2) continue;
-                add(Kind::Stacked, describe(items[copies[0]]) + ": " + std::to_string(copies.size()) + " exact copies", copies);
+                // Say so when there's more there, or it looks like the different ones are meant
+                size_t others = crowd[{items[copies[0]].x, items[copies[0]].y}] - copies.size();
+                add(
+                    Kind::Stacked,
+                    describe(items[copies[0]]) + ": " + std::to_string(copies.size()) + " exact copies"
+                        + (others ? ", " + std::to_string(others) + " different" : ""),
+                    copies
+                );
             }
         }
 

@@ -13,12 +13,19 @@ Shows the song's bars and beats along the level. Open **BPM** in the tools windo
 Select the objects of something that should move, open **Structures** and press **New structure**. Pick where it moves, when it starts and how long it takes, then press **Preview** to see an outline of it move. **Apply** adds the triggers. Change something and apply again, and the old triggers are replaced.
 
 - **Built spot** decides if the structure ends where you built it, or starts there and moves away.
+- **Going out** makes it leave again later, with its own settings. It starts as the opposite of how it came in.
 - **Later by** moves the start. Below zero it starts earlier, also before it's on the screen.
 - **Random** picks a value between two numbers. It stays the same until you press **Re-roll**.
 - Tick several structures to change them together. **Stagger** starts each one a bit after the last.
 - Press **Re-sync all** after changing speed portals or the BPM.
 
 Entering and leaving the screen is timed for the normal camera, so zoom and other camera triggers can shift it a bit. Applying again takes two presses of undo.
+
+## Cascade
+
+Select some objects and open **Cascade**. It cuts them into pieces (columns, rows, linked pieces or single objects) and gives every piece the same movement or fade, one after the other. Pick the order and the time between pieces, or let each piece start as it enters the screen. Press **Preview** to see it, then **Apply** to add the triggers.
+
+To change a cascade later, select any of its objects and open **Cascade** again. Every piece needs a group of its own, and one cascade can have up to 400 pieces.
 
 ## Symmetry mode
 

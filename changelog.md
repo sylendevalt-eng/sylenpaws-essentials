@@ -1,3 +1,8 @@
+# v0.7.0
+- Cascade: cut the selected objects into pieces that fade, move, turn or grow one after the other
+- Structures can come in and go out again. Each has its own movement, timing and easing
+- Level checker: copies now also have to be exactly the same size on the screen, and it says when something different is in the same spot
+
 # v0.6.0
 - Moving structures: make a group of objects slide, turn or grow when it enters or leaves the screen, or on a bar. With random values, presets and a preview
 - Symmetry mode: what you place, move, turn or delete on one side also happens on the other

@@ -12,10 +12,9 @@ using namespace geode::prelude;
 
 namespace sylen {
     using namespace place;
+    using namespace groups;
 
-    namespace {
-        constexpr int MOVE = 901, ROTATE = 1346, SCALE = 2067, SPAWN = 1268, CENTER = 1816;
-
+    namespace groups {
         bool inGroup(GameObject* object, int group) {
             if (!object->m_groups || group <= 0) return false;
             for (int i = 0; i < object->m_groupCount; i++) if ((*object->m_groups)[i] == group) return true;
@@ -54,22 +53,26 @@ namespace sylen {
             return out;
         }
 
-        void leaveGroup(LevelEditorLayer* layer, GameObject* object, int group) {
+        void leave(LevelEditorLayer* layer, GameObject* object, int group) {
             object->removeFromGroup(group);
             layer->removeFromGroup(object, group);
         }
+
+        int fresh(LevelEditorLayer* layer, std::unordered_set<int>& taken) {
+            int group = layer->getNextFreeGroupID(taken);
+            if (group < 1 || group > 9999) return 0;
+            taken.insert(group);
+            return group;
+        }
+    }
+
+    namespace {
+        constexpr int MOVE = 901, ROTATE = 1346, SCALE = 2067, SPAWN = 1268, CENTER = 1816;
 
         // The invisible object to turn and grow around
         Pending middleOf(Structure const& s, CCRect const& bounds) {
             auto groups = fmt::format("{}.{}.{}", s.group, s.center, s.tag);
             return {{{1, std::to_string(CENTER)}, {57, groups}}, CCPoint(bounds.getMidX(), bounds.getMidY())};
-        }
-
-        int newGroup(LevelEditorLayer* layer, std::unordered_set<int>& taken) {
-            int group = layer->getNextFreeGroupID(taken);
-            if (group < 1 || group > 9999) return 0;
-            taken.insert(group);
-            return group;
         }
 
         std::unordered_set<int> takenBy(std::vector<Structure> const& list) {
@@ -150,6 +153,8 @@ namespace sylen {
                 s.loopB = group("loop-b");
                 s.seed = static_cast<uint32_t>(item["seed"].asInt().unwrapOr(1));
                 s.settings = fromJson(item["settings"]);
+                s.leaves = item["leaves"].asBool().unwrapOr(false);
+                if (item.contains("out")) s.out = fromJson(item["out"]);
                 if (s.group > 0 && s.center > 0 && s.tag > 0) list.push_back(std::move(s));
             }
             return list;
@@ -167,6 +172,10 @@ namespace sylen {
                 item["loop-b"] = s.loopB;
                 item["seed"] = static_cast<int64_t>(s.seed);
                 item["settings"] = toJson(s.settings);
+                if (s.leaves) {
+                    item["leaves"] = true;
+                    item["out"] = toJson(s.out);
+                }
                 json.push(item);
             }
             saveFor(level, "structures", std::move(json));
@@ -229,6 +238,8 @@ namespace sylen {
                 }
                 from.push_back(&other);
                 s.settings = other.settings;
+                s.leaves = other.leaves;
+                s.out = other.out;
             }
             for (auto object : objects) {
                 int leaving = std::ranges::count_if(from, [&](auto other) { return inGroup(object, other->group); });
@@ -236,9 +247,9 @@ namespace sylen {
             }
 
             auto taken = takenBy(others);
-            s.group = newGroup(layer, taken);
-            s.center = newGroup(layer, taken);
-            s.tag = newGroup(layer, taken);
+            s.group = fresh(layer, taken);
+            s.center = fresh(layer, taken);
+            s.tag = fresh(layer, taken);
             if (!s.group || !s.center || !s.tag) return Err("There aren't enough free groups left");
             for (int i = 1;; i++) {
                 s.name = fmt::format("Structure {}", i);
@@ -246,7 +257,7 @@ namespace sylen {
             }
             s.seed = static_cast<uint32_t>(std::random_device {}() & 0x7fffffff);
             for (auto object : objects) {
-                for (auto other : from) if (inGroup(object, other->group)) leaveGroup(layer, object, other->group);
+                for (auto other : from) if (inGroup(object, other->group)) leave(layer, object, other->group);
                 layer->addObjectToGroup(object, s.group);
             }
 
@@ -257,24 +268,59 @@ namespace sylen {
             return Ok(std::move(s));
         }
 
+        uint32_t outSeed(uint32_t seed) {
+            return seed ^ 0x5bd1e995;
+        }
+
+        motion::Plan planOf(motion::Settings const& set, Tempo const& tempo) {
+            return motion::plan(set, set.length * (set.unit == motion::Unit::Seconds ? 1.0 : secondsPer(set.unit, tempo)));
+        }
+
+        double startOf(
+            LevelEditorLayer* layer, Timeline const& line, motion::Settings const& set, Tempo const& tempo, float left, float y
+        ) {
+            float screen = CCDirector::get()->getWinSize().width;
+            double offset = layer->m_levelSettings->m_songOffset, start = 0.0;
+            double unit = set.unit == motion::Unit::Seconds ? 1.0 : secondsPer(set.unit, tempo);
+            if (set.start == motion::Start::Beat) {
+                start = tempo.firstBeat + (set.bar - 1.0) * tempo.length() * tempo.perBar - offset;
+            }
+            else {
+                float player = set.start == motion::Start::Enter ? motion::playerWhenEntering(left, screen)
+                                                                 : motion::playerWhenLeaving(left, screen);
+                start = line.timeAt(std::max(0.f, player), y);
+                start += set.offset * unit;
+                if (set.snap) {
+                    double beat = tempo.length(), song = start + offset - tempo.firstBeat;
+                    start = std::round(song / beat) * beat - offset + tempo.firstBeat;
+                }
+            }
+            return std::max(0.0, start);
+        }
+
         Result<std::string> apply(EditorUI* editor, Structure& s, Tempo const& tempo) {
             auto layer = editor->m_editorLayer;
             auto const& set = s.settings;
-            bool needsTempo = set.unit != motion::Unit::Seconds || set.start == motion::Start::Beat || set.snap;
-            if (needsTempo && !tempo.isSet()) return Err("Set your song's BPM first, or use seconds without snapping");
+            auto wantsTempo = [](motion::Settings const& set) {
+                return set.unit != motion::Unit::Seconds || set.start == motion::Start::Beat || set.snap;
+            };
+            if ((wantsTempo(set) || (s.leaves && wantsTempo(s.out))) && !tempo.isSet()) {
+                return Err("Set your song's BPM first, or use seconds without snapping");
+            }
             auto objects = members(layer, s);
             if (objects.empty()) return Err("The objects of \"" + s.name + "\" are gone");
-            auto rolled = motion::roll(set, s.seed);
-            if (!rolled.any()) return Err("\"" + s.name + "\" has no movement yet");
+            auto rolled = motion::roll(set, s.seed), outRolled = motion::roll(s.out, outSeed(s.seed));
+            bool comes = rolled.any(), goes = s.leaves && outRolled.any();
+            if (!comes && !goes) return Err("\"" + s.name + "\" has no movement yet");
 
-            double unit = set.unit == motion::Unit::Seconds ? 1.0 : secondsPer(set.unit, tempo);
-            auto plan = motion::plan(set, set.length * unit);
-            if (set.repeat <= 0 && !plan.forever) return Err("Repeating forever needs a longer movement");
-            if (plan.forever && (!s.loopA || (set.back && !s.loopB))) {
+            auto plan = planOf(set, tempo), outPlan = planOf(s.out, tempo);
+            if (comes && set.repeat <= 0 && !plan.forever) return Err("Repeating forever needs a longer movement");
+            if (goes && outPlan.forever) return Err("Going out can't repeat forever");
+            if (comes && plan.forever && (!s.loopA || (set.back && !s.loopB))) {
                 auto taken = takenBy(load(layer->m_level));
                 for (int g : {s.group, s.center, s.tag, s.loopA, s.loopB}) if (g > 0) taken.insert(g);
-                if (!s.loopA) s.loopA = newGroup(layer, taken);
-                if (set.back && !s.loopB) s.loopB = newGroup(layer, taken);
+                if (!s.loopA) s.loopA = fresh(layer, taken);
+                if (set.back && !s.loopB) s.loopB = fresh(layer, taken);
                 if (!s.loopA || (set.back && !s.loopB)) return Err("There aren't enough free groups left");
             }
 
@@ -283,100 +329,100 @@ namespace sylen {
             float screen = CCDirector::get()->getWinSize().width;
             Timeline line(layer, {bounds.getMinX(), middle.y});
 
-            // When it starts
-            double offset = layer->m_levelSettings->m_songOffset;
-            double start = 0.0;
-            if (set.start == motion::Start::Beat) {
-                start = tempo.firstBeat + (set.bar - 1.0) * tempo.length() * tempo.perBar - offset;
-            }
-            else {
-                float player = set.start == motion::Start::Enter ? motion::playerWhenEntering(bounds.getMinX(), screen)
-                                                                 : motion::playerWhenLeaving(bounds.getMinX(), screen);
-                start = line.timeAt(std::max(0.f, player), middle.y);
-            }
-            start += set.offset * unit;
-            if (set.snap && set.start != motion::Start::Beat) {
-                double beat = tempo.length(), song = start + offset - tempo.firstBeat;
-                start = std::round(song / beat) * beat - offset + tempo.firstBeat;
-            }
-            start = std::max(0.0, start);
-
-            float startX = line.xAt(static_cast<float>(start));
-            float setupX = 0.f;
-            if (plan.setup) {
-                float moved = -rolled.x * motion::UNITS * plan.setup;
-                float player = motion::playerForSetup(bounds.getMinX(), bounds.getMaxX(), moved, screen);
-                // Always a bit before the first movement, also at the very start of the level
-                startX = std::max(startX, 15.f);
-                setupX = std::clamp(player, 0.f, startX - 15.f);
-            }
-
             // Rows of triggers above the structure, where they're easy to find
             float row = std::round((bounds.getMaxY() + 45.f) / 30.f) * 30.f + 15.f;
             std::string tag = std::to_string(s.tag), group = std::to_string(s.group), center = std::to_string(s.center);
             std::vector<Pending> pending;
             pending.push_back(middleOf(s, bounds));
 
-            auto trigger = [&](int id, float x, int at, double length, std::string const& spawnGroup) -> Props& {
-                Pending item;
-                item.props = {{1, std::to_string(id)}, {36, "1"}, {51, group}, {10, f(static_cast<float>(length))}};
-                item.props[57] = spawnGroup.empty() ? tag : tag + "." + spawnGroup;
-                if (!spawnGroup.empty()) {
-                    item.props[62] = "1";
-                    item.props[87] = "1";
+            auto place = [&](motion::Settings const& set, motion::Rolled const& rolled, motion::Plan const& plan, double start) {
+                float startX = line.xAt(static_cast<float>(start));
+                float setupX = 0.f;
+                if (plan.setup) {
+                    float moved = -rolled.x * motion::UNITS * plan.setup;
+                    float player = motion::playerForSetup(bounds.getMinX(), bounds.getMaxX(), moved, screen);
+                    // Always a bit before the first movement, also at the very start of the level
+                    startX = std::max(startX, 15.f);
+                    setupX = std::clamp(player, 0.f, startX - 15.f);
                 }
-                if (length > 0.0 && set.easing > 0) {
-                    item.props[30] = std::to_string(set.easing);
-                    item.props[85] = f(set.rate);
-                }
-                item.pos = CCPoint(x, row + at * 30.f);
-                pending.push_back(std::move(item));
-                return pending.back().props;
-            };
-            // "times" is how many legs at once. Below zero goes back.
-            auto movement = [&](float x, double length, int times, std::string const& spawnGroup) {
-                if (rolled.moves()) {
-                    auto& p = trigger(MOVE, x, 0, length, spawnGroup);
-                    p[28] = f(rolled.x * motion::UNITS * times);
-                    p[29] = f(rolled.y * motion::UNITS * times);
-                    // Without this the trigger's window only shows whole tenths of a block
-                    p[393] = "1";
-                }
-                if (rolled.turns()) {
-                    auto& p = trigger(ROTATE, x, 1, length, spawnGroup);
-                    p[68] = f(rolled.turn * times);
-                    p[71] = center;
-                }
-                if (rolled.scales()) {
-                    auto& p = trigger(SCALE, x, 2, length, spawnGroup);
-                    p[150] = p[151] = f(std::pow(rolled.size, static_cast<float>(std::abs(times))));
-                    if (times < 0) p[153] = p[154] = "1"; // divide instead, so it's exactly the old size again
-                    p[71] = center;
-                }
-            };
-            if (plan.setup) movement(setupX, 0.0, -plan.setup, "");
-            if (!plan.forever) {
-                for (auto const& leg : plan.legs) {
-                    float x = line.xAt(static_cast<float>(start + leg.at));
-                    if (plan.setup) x = std::max(x, startX);
-                    movement(x, plan.length, leg.way, "");
-                }
-            }
-            else {
-                std::string a = std::to_string(s.loopA), b = std::to_string(s.loopB);
-                auto spawn = [&](float x, int at, std::string const& in, std::string const& next, double delay) {
-                    auto& p = trigger(SPAWN, x, at, 0.0, in);
-                    p.erase(10);
-                    p[51] = next;
-                    if (delay > 0.0) p[63] = f(static_cast<float>(delay));
+
+                auto trigger = [&](int id, float x, int at, double length, std::string const& spawnGroup) -> Props& {
+                    Pending item;
+                    item.props = {{1, std::to_string(id)}, {36, "1"}, {51, group}, {10, f(static_cast<float>(length))}};
+                    item.props[57] = spawnGroup.empty() ? tag : tag + "." + spawnGroup;
+                    if (!spawnGroup.empty()) {
+                        item.props[62] = "1";
+                        item.props[87] = "1";
+                    }
+                    if (length > 0.0 && set.easing > 0) {
+                        item.props[30] = std::to_string(set.easing);
+                        item.props[85] = f(set.rate);
+                    }
+                    item.pos = CCPoint(x, row + at * 30.f);
+                    pending.push_back(std::move(item));
+                    return pending.back().props;
                 };
-                spawn(startX, 3, "", a, 0.0);
-                movement(startX + 30.f, plan.length, 1, a);
-                spawn(startX + 30.f, 3, a, set.back ? b : a, plan.length);
-                if (set.back) {
-                    movement(startX + 60.f, plan.length, -1, b);
-                    spawn(startX + 60.f, 3, b, a, plan.length);
+                // "times" is how many legs at once. Below zero goes back.
+                auto movement = [&](float x, double length, int times, std::string const& spawnGroup) {
+                    if (rolled.moves()) {
+                        auto& p = trigger(MOVE, x, 0, length, spawnGroup);
+                        p[28] = f(rolled.x * motion::UNITS * times);
+                        p[29] = f(rolled.y * motion::UNITS * times);
+                        // Without this the trigger's window only shows whole tenths of a block
+                        p[393] = "1";
+                    }
+                    if (rolled.turns()) {
+                        auto& p = trigger(ROTATE, x, 1, length, spawnGroup);
+                        p[68] = f(rolled.turn * times);
+                        p[71] = center;
+                    }
+                    if (rolled.scales()) {
+                        auto& p = trigger(SCALE, x, 2, length, spawnGroup);
+                        p[150] = p[151] = f(std::pow(rolled.size, static_cast<float>(std::abs(times))));
+                        if (times < 0) p[153] = p[154] = "1"; // divide instead, so it's exactly the old size again
+                        p[71] = center;
+                    }
+                };
+                if (plan.setup) movement(setupX, 0.0, -plan.setup, "");
+                if (!plan.forever) {
+                    for (auto const& leg : plan.legs) {
+                        float x = line.xAt(static_cast<float>(start + leg.at));
+                        if (plan.setup) x = std::max(x, startX);
+                        movement(x, plan.length, leg.way, "");
+                    }
                 }
+                else {
+                    std::string a = std::to_string(s.loopA), b = std::to_string(s.loopB);
+                    auto spawn = [&](float x, int at, std::string const& in, std::string const& next, double delay) {
+                        auto& p = trigger(SPAWN, x, at, 0.0, in);
+                        p.erase(10);
+                        p[51] = next;
+                        if (delay > 0.0) p[63] = f(static_cast<float>(delay));
+                    };
+                    spawn(startX, 3, "", a, 0.0);
+                    movement(startX + 30.f, plan.length, 1, a);
+                    spawn(startX + 30.f, 3, a, set.back ? b : a, plan.length);
+                    if (set.back) {
+                        movement(startX + 60.f, plan.length, -1, b);
+                        spawn(startX + 60.f, 3, b, a, plan.length);
+                    }
+                }
+            };
+
+            bool late = false;
+            double start = 0.0;
+            if (comes) {
+                start = startOf(layer, line, set, tempo, bounds.getMinX(), middle.y);
+                place(set, rolled, plan, start);
+            }
+            if (goes) {
+                double leaving = startOf(layer, line, s.out, tempo, bounds.getMinX(), middle.y);
+                // It can't go out while it's still coming in
+                if (comes && !plan.forever && leaving < start + plan.total() - .001) {
+                    leaving = start + plan.total();
+                    late = true;
+                }
+                place(s.out, outRolled, outPlan, leaving);
             }
 
             // Anything else that already moves these objects adds up with this
@@ -395,6 +441,7 @@ namespace sylen {
             auto made = createAll(editor, pending);
             if (!made) return Err(std::move(made).unwrapErr());
             if (moved) return Ok("Other triggers move these objects too, so both add up");
+            if (late) return Ok("It goes out right after coming in, there was no time in between");
             if (layer->m_levelSettings->m_platformerMode) return Ok("In a platformer level the timing is only a guess");
             return Ok("");
         }
@@ -404,7 +451,7 @@ namespace sylen {
             auto objects = members(layer, s);
             removeAll(editor, allIn(layer, s.tag));
             for (auto object : objects) {
-                leaveGroup(layer, object, s.group);
+                leave(layer, object, s.group);
             }
             layer->dirtifyTriggers();
             editor->updateButtons();
@@ -470,42 +517,58 @@ namespace sylen {
     bool MotionPreview::play(
         EditorUI* editor, std::vector<Structure> const& list, Tempo const& tempo, float stagger, geode::Function<void()> done
     ) {
-        auto layer = editor->m_editorLayer;
-        auto node = new MotionPreview();
-        node->init();
-        node->autorelease();
+        std::vector<Ghost> ghosts;
         std::vector<GameObject*> everything;
         size_t shapes = 0;
         for (size_t i = 0; i < list.size(); i++) {
             auto const& s = list[i];
-            auto objects = structures::members(layer, s);
+            auto objects = structures::members(editor->m_editorLayer, s);
             if (objects.empty()) continue;
             auto bounds = structures::boundsOf(objects);
             Ghost ghost;
             ghost.middle = CCPoint(bounds.getMidX(), bounds.getMidY());
             ghost.settings = s.settings;
             ghost.rolled = motion::roll(s.settings, s.seed);
-            double unit = structures::secondsPer(s.settings.unit, tempo);
-            ghost.plan = motion::plan(s.settings, s.settings.length * unit);
-            ghost.wait = i * stagger * unit;
+            ghost.plan = structures::planOf(s.settings, tempo);
+            ghost.wait = i * stagger * (s.settings.unit == motion::Unit::Seconds ? 1.0 : structures::secondsPer(s.settings.unit, tempo));
+            if (s.leaves) {
+                ghost.leaves = true;
+                ghost.out = s.out;
+                ghost.outRolled = motion::roll(s.out, structures::outSeed(s.seed));
+                ghost.outPlan = structures::planOf(s.out, tempo);
+                // A short rest instead of the whole time it's on the screen
+                double there = !ghost.rolled.any() ? 0.0 : ghost.plan.forever ? ghost.plan.total() * 2.0 : ghost.plan.total();
+                ghost.outWait = ghost.wait + there + .7;
+            }
             // Thousands of outlines would only be slow and impossible to read
             size_t skip = objects.size() / 400 + 1;
             for (size_t n = 0; n < objects.size() && shapes < 3000; n += skip, shapes++) {
                 ghost.shapes.push_back(cornersOf(objects[n]));
             }
-            double length = ghost.plan.forever ? std::max(ghost.plan.total() * 2.0, 2.0) : ghost.plan.total();
-            node->m_end = std::max(node->m_end, ghost.wait + length);
-            node->m_ghosts.push_back(std::move(ghost));
+            ghosts.push_back(std::move(ghost));
             everything.insert(everything.end(), objects.begin(), objects.end());
         }
-        if (node->m_ghosts.empty()) return false;
-        node->m_end = std::min(node->m_end, 8.0) + .5;
+        return show(editor, std::move(ghosts), structures::boundsOf(everything), std::move(done));
+    }
+
+    bool MotionPreview::show(EditorUI* editor, std::vector<Ghost> ghosts, CCRect around, geode::Function<void()> done) {
+        if (ghosts.empty()) return false;
+        auto layer = editor->m_editorLayer;
+        auto node = new MotionPreview();
+        node->init();
+        node->autorelease();
+        for (auto const& ghost : ghosts) {
+            double length = ghost.plan.forever ? std::max(ghost.plan.total() * 2.0, 2.0) : ghost.plan.total();
+            node->m_end = std::max(node->m_end, ghost.wait + length);
+            if (ghost.leaves) node->m_end = std::max(node->m_end, ghost.outWait + ghost.outPlan.total());
+        }
+        node->m_ghosts = std::move(ghosts);
+        node->m_end = std::min(node->m_end, 12.0) + .5;
         node->m_done = std::move(done);
         node->m_draw = CCDrawNode::create();
         node->addChild(node->m_draw);
 
-        auto bounds = structures::boundsOf(everything);
-        moveCamera(editor, {bounds.getMidX(), bounds.getMidY()}, layer->m_objectLayer->getScale());
+        moveCamera(editor, {around.getMidX(), around.getMidY()}, layer->m_objectLayer->getScale());
         layer->m_objectLayer->addChild(node, 10000);
         node->scheduleUpdate();
         return true;
@@ -524,13 +587,21 @@ namespace sylen {
         }
         for (auto const& ghost : m_ghosts) {
             auto pose = motion::poseAt(ghost.plan, ghost.settings, ghost.rolled, m_time - ghost.wait);
+            if (ghost.leaves) pose = motion::both(pose, motion::poseAt(ghost.outPlan, ghost.out, ghost.outRolled, m_time - ghost.outWait));
+            float seen = 1.f;
+            if (ghost.fade) {
+                double length = ghost.plan.length, gone = m_time - ghost.wait;
+                seen = length > 0.0 ? static_cast<float>(std::clamp(gone / length, 0.0, 1.0)) : gone >= 0.0 ? 1.f : 0.f;
+                if (ghost.fade == 2) seen = 1.f - seen;
+                if (seen <= .01f) continue;
+            }
             float angle = -CC_DEGREES_TO_RADIANS(pose.turn), c = std::cos(angle), s = std::sin(angle);
             for (auto shape : ghost.shapes) {
                 for (auto& point : shape) {
                     auto p = (point - ghost.middle) * pose.size;
                     point = ghost.middle + CCPoint(p.x * c - p.y * s + pose.x, p.x * s + p.y * c + pose.y);
                 }
-                m_draw->drawPolygon(shape.data(), 4, {.35f, 1.f, 1.f, .22f}, .5f, {.35f, 1.f, 1.f, .9f});
+                m_draw->drawPolygon(shape.data(), 4, {.35f, 1.f, 1.f, .22f * seen}, .5f, {.35f, 1.f, 1.f, .9f * seen});
             }
         }
     }

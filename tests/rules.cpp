@@ -115,6 +115,12 @@ int main(int argc, char** argv) {
     expect("a chain isn't a loop", {"1,1268,2,30,3,0,51,6,57,5,62,1,87,1", "1,1268,2,60,3,0,51,7,57,6,62,1,87,1", "1,1,2,0,3,0,57,7"}, {});
     expect("one delay breaks the loop", {"1,1268,2,30,3,0,51,6,57,5,62,1,87,1", "1,1268,2,60,3,0,51,5,57,6,62,1,87,1,63,1"}, {});
     expect("copies", {"1,1,2,15,3,15", "1,1,2,15,3,15", "1,1,2,15,3,15"}, {Stacked});
+    expect("a slightly smaller one is not a copy", {"1,1,2,15,3,15", "1,1,2,15,3,15,128,0.98,129,0.98"}, {});
+    expect("another color is not a copy", {"1,1,2,15,3,15,21,1", "1,1,2,15,3,15,21,2"}, {});
+    expect("turned is not a copy", {"1,1,2,15,3,15", "1,1,2,15,3,15,6,90"}, {});
+    expect("in another group is not a copy", {"1,1,2,15,3,15,57,3", "1,1,2,15,3,15,57,4"}, {});
+    expect("a hair to the side is not a copy", {"1,1,2,15,3,15", "1,1,2,15.01,3,15"}, {});
+    expect("copies next to a smaller one", {"1,1,2,15,3,15", "1,1,2,15,3,15,128,0.98,129,0.98", "1,1,2,15,3,15"}, {Stacked});
     expect("copies on other editor layers", {"1,1,2,15,3,15,20,1", "1,1,2,15,3,15,20,4,61,2"}, {Stacked});
     expect("rotated copy", {"1,1,2,15,3,15", "1,1,2,15,3,15,6,90"}, {});
     expect("copy in another group", {"1,1,2,15,3,15,57,1", "1,1,2,15,3,15,57,2"}, {});

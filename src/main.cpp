@@ -1,6 +1,7 @@
 #include "BeatRuler.hpp"
 #include "Notes.hpp"
 #include "PathTool.hpp"
+#include "PortalLines.hpp"
 #include "Symmetry.hpp"
 #include "ToolsPopup.hpp"
 #include "TriggerPreview.hpp"
@@ -80,6 +81,7 @@ class $modify(EssentialsEditorUI, EditorUI) {
         // Under all of the editor's own buttons
         if (auto ruler = sylen::BeatRuler::create(this)) this->addChild(ruler, -101);
         if (auto symmetry = sylen::Symmetry::create(this)) this->addChild(symmetry, -102);
+        if (auto lines = sylen::PortalLines::create(this)) this->addChild(lines, -103);
         if (auto layer = sylen::NoteLayer::create(this)) this->addChild(layer, -100);
 
         this->addShortcut("note-add", [this] { sylen::notes::quickAdd(this); });

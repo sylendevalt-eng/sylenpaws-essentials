@@ -1,3 +1,6 @@
+# v0.7.2
+- The floor and ceiling lines of gamemode portals are now drawn in front of all objects. Can be turned off in the mod's settings
+
 # v0.7.1
 - Fixed the trigger preview loading the level over and over without ever starting
 - The trigger preview does a lot less work in big levels, mostly with Area triggers
